@@ -46,6 +46,7 @@ because their multiplicative effect has no equally clean attribution.
 | `mod/RunStats/src/StatsFile.cs` | Writes `RunStats/current.json` and per-run files under the game's user data dir |
 | `mod/RunStats/src/` | Includes structured combat-event recording and an append-only journal independent of totals |
 | `mod/RunStats/index.html` | The browser table and per-floor charts (polls `/stats.json` once a second) |
+| `tests/RunStats.Attribution.Tests/` | Game-free checks of the attribution rules: `dotnet run --project tests/RunStats.Attribution.Tests` |
 | `tools/` | `restore-modded-progress.sh` / `.ps1`: repair the modded save profile after a Steam Cloud collision |
 | `dist/` | `README.md` for friends; `RunStats.zip` (gitignored) bundles it with the DLL, manifest and scripts |
 | `notes/` | Research notes from the game's XML docs |
