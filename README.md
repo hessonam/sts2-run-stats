@@ -207,11 +207,21 @@ the game suppresses its history entry once the last primary enemy reaches zero H
 between those logs and the dashboard does not establish complete damage capture. A final
 card action without a damage effect in such a recording must not be assumed to have dealt zero.
 
-This is an observation log, not a complete game replay. It does not record shop purchases,
-map decisions, rewards, or every internal state mutation. For example, ordinary healing
-and power removals are not combat-history entries; the supplemental heal observation covers
-pets only. Hook observations such as pet healing and Doom kills run before the underlying
-operation, not as confirmation that it completed. Creature state reflects observation time.
+Since mod version `0.4.0` the log also covers the run around the fights:
+
+- `FloorRecord` is the game's own record of a map point, in the same shape as an entry of
+  `map_point_history` in its `.run` files: rooms, card, relic and potion choices offered and
+  taken, shop purchases, removals, upgrades, rest site and event choices, per player. It is
+  written whenever a room is left and once more when the run ends. A map point with several rooms
+  has several records; use the last one for a given `context.floor`.
+- `RunEnded` holds `victory`, `abandoned`, `startTime` and `buildId`. `startTime` with the seed
+  identifies the matching `.run` file.
+- `PlayerHeal` is the HP a player is about to regain, in or out of combat, capped at the HP missing.
+
+This is an observation log, not a complete game replay. Paths not taken on the map, power removals
+and every internal state mutation are not recorded. Hook observations such as healing and Doom
+kills run before the underlying operation, not as confirmation that it completed. Creature state
+reflects observation time.
 If a payload cannot be captured, its row contains `captureError`; unknown history types retain
 their name and actor with `unsupportedType`. Disk errors are logged as warnings and may leave
 gaps; logging failures do not prevent the existing totals tracker from running.
