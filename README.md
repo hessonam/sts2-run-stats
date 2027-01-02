@@ -52,7 +52,8 @@ because their multiplicative effect has no equally clean attribution.
 | `dist/` | `README.md` for friends; `RunStats.zip` (gitignored) bundles it with the DLL, manifest and scripts |
 | `notes/` | Research notes from the game's XML docs |
 | `tests/RunStats.Tests/` | Offline checks for event payload coverage and journal storage |
-| `tests/RunStats.Analysis.Tests/`, `tests/analysis.test.js` | Checks of debuff ownership, log reading and the analysis figures: `dotnet run --project tests/RunStats.Analysis.Tests`, `node --test tests/analysis.test.js` |
+| `tests/RunStats.Assists.Tests/` | The assist rules run over the game's own power classes: build the mod, then `dotnet run --project tests/RunStats.Assists.Tests -c Release` on the processor type `game-refs/sts2.dll` was built for |
+| `tests/RunStats.Analysis.Tests/`, `tests/analysis.test.js` | Checks of assist ownership and sharing, log reading and the analysis figures: `dotnet run --project tests/RunStats.Analysis.Tests`, `node --test tests/analysis.test.js` |
 | `decompiled/`, `game-refs/`, `reference-mods/` | Local only, gitignored: decompiled game source, game DLLs, other mods studied |
 
 ## Build and install
@@ -127,7 +128,9 @@ charts read.
 `http://localhost:8765/analysis` reads the latest run's event log. Each player has:
 
 - *Damage* and *Block*.
-- *Vulnerable bonus*: the extra damage teammates' hits did because of this player's Vulnerable.
+- *Added to teammates*: how much of teammates' damage came from this player's help. That is
+  multipliers such as Vulnerable, Debilitate, Knockdown and Flanking, flat bonuses such as
+  Strength or Vigor they gave, Leadership and One For All, and whole extra plays from Tag Team.
   It is already part of the teammates' own damage, so the two columns should not be added up.
 - *Damage prevented*: enemy damage stopped by this player's Weak or Strength loss, whoever was hit.
 
@@ -230,9 +233,11 @@ Since mod version `0.4.0` the log also covers the run around the fights:
 - `RunEnded` holds `victory`, `abandoned`, `startTime` and `buildId`. `startTime` with the seed
   identifies the matching `.run` file.
 - `PlayerHeal` is the HP a player is about to regain, in or out of combat, capped at the HP missing.
-- `DebuffAssist` is how much of a hit came from Vulnerable (`damageAdded`) or was stopped by Weak
-  (`damagePrevented`), credited to the player who owns the oldest stack. The hit is recomputed
-  without the debuff, so other modifiers are accounted for.
+- `DamageAssist` is how much of a hit a teammate added (`damageAdded`), or how much of an enemy
+  attack a debuff stopped (`damagePrevented`), with the `power` and the player behind it. The hit
+  is recomputed without all of that help. When several kinds of help land on one hit, the
+  difference is shared by how much each raised it, so the parts never exceed what was added.
+  Energy, cards drawn and block given to teammates are not turned into damage.
 
 This is an observation log, not a complete game replay. Paths not taken on the map, power removals
 and every internal state mutation are not recorded. Hook observations such as healing and Doom

@@ -1,0 +1,257 @@
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History.Entries;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.ValueProps;
+
+namespace RunStats;
+
+/// <summary>
+/// Records how much of each hit on an enemy came from the attacker's teammates, and how much of
+/// each enemy attack players' debuffs stopped. The game's damage pipeline is re-run without that
+/// help; the difference is shared out by how much each part raised (or lowered) the hit, and
+/// written to the event log when the hit lands. The dashboard totals are not affected.
+/// </summary>
+public static class DamageAssists
+{
+    private sealed record Part(ulong Player, string Power, decimal Weight);
+    private sealed record Pending(bool Added, ulong Attacker, decimal Actual, decimal Without, List<Part> Parts, List<Part> Replay);
+
+    private static readonly AssistLedger Ledger = new();
+    private static readonly Dictionary<(uint dealer, uint target), Pending> Hits = new();
+    private static readonly Dictionary<CardModel, List<Part>> Replays = new();
+    private static readonly List<(uint creature, long amount, ulong giver)> Expiring = new();
+
+    public static void Clear()
+    {
+        Ledger.Clear();
+        Hits.Clear();
+        Replays.Clear();
+        Expiring.Clear();
+    }
+
+    private static ulong PlayerOf(Creature? c) => (c?.Player ?? c?.PetOwner)?.NetId ?? 0;
+
+    public static void OnPowerChanged(PowerReceivedEntry entry)
+    {
+        PowerModel power = entry.Power;
+        if (power.Owner.CombatId is not uint id) return;
+        string name = power.Id.Entry;
+        long amount = (long)entry.Amount;
+        if (power.Owner.IsMonster)
+        {
+            if (power is VulnerablePower or WeakPower or DebilitatePower) Ledger.Add(id, name, PlayerOf(entry.Applier), amount);
+        }
+        else if (power is StrengthPower or VigorPower)
+        {
+            if (amount > 0) Ledger.Add(id, name, PlayerOf(entry.Applier), amount);
+            else
+            {
+                // The game books the end of temporary Strength to its holder, not to its giver.
+                int i = power is StrengthPower ? Expiring.FindIndex(e => e.creature == id && e.amount == -amount) : -1;
+                Ledger.Take(id, name, -amount, i < 0 ? null : Expiring[i].giver);
+                if (i >= 0) Expiring.RemoveAt(i);
+            }
+        }
+    }
+
+    public static void OnTemporaryStrengthEnding(TemporaryStrengthPower power)
+    {
+        if (!power.Owner.IsMonster && power.Owner.CombatId is uint id && power.Amount > 0) Expiring.Add((id, power.Amount, PlayerOf(power.Applier)));
+    }
+
+    /// <summary>Tag Team makes a teammate's attack play again. Those plays are its doing.</summary>
+    public static void OnPlayCount(CardModel card, IEnumerable<AbstractModel> modifiers)
+    {
+        Replays.Remove(card);
+        var extra = modifiers.OfType<TagTeamPower>().Where(p => PlayerOf(p.Applier) != 0)
+            .Select(p => new Part(PlayerOf(p.Applier), p.Id.Entry, p.Amount)).ToList();
+        if (extra.Count > 0) Replays[card] = extra;
+    }
+
+    public static void OnDamageComputed(IRunState runState, ICombatState? combatState, Creature target, Creature dealer,
+        decimal baseDamage, ValueProp props, CardModel? cardSource, CardPlay? cardPlay, decimal actual)
+    {
+        if (dealer.CombatId is not uint dealerId || target.CombatId is not uint targetId) return;
+        Hits.Remove((dealerId, targetId));
+        bool added = target.IsMonster;
+        ulong attacker = added ? PlayerOf(dealer) : 0;
+        if (added && attacker == 0) return;
+
+        decimal full = baseDamage;
+        if (cardSource?.Enchantment is { } enchantment)
+        {
+            full += enchantment.EnchantDamageAdditive(full, props);
+            full *= enchantment.EnchantDamageMultiplicative(full, props);
+        }
+        decimal without = full;
+        var flat = new List<Part>();
+        var parts = new List<Part>();
+        var models = runState.IterateHookListeners(combatState).ToList();
+
+        foreach (AbstractModel m in models)
+        {
+            decimal amount = m.ModifyDamageAdditive(target, full, props, dealer, cardSource, cardPlay), own = amount;
+            if (added && amount > 0)
+            {
+                if (m is StrengthPower or VigorPower)
+                {
+                    var power = (PowerModel)m;
+                    foreach (var (giver, stacks) in Ledger.Shares(dealerId, power.Id.Entry, power.Amount))
+                    {
+                        if (giver == 0 || giver == attacker) continue;
+                        decimal given = Math.Min(stacks, own);
+                        own -= given;
+                        flat.Add(new Part(giver, power.Id.Entry, given));
+                    }
+                }
+                else if (Helper(m) is var helper && helper != 0)
+                {
+                    own = 0;
+                    flat.Add(new Part(helper, m.Id.Entry, amount));
+                }
+            }
+            full += amount;
+            without += own;
+        }
+        foreach (Part p in flat) parts.Add(p with { Weight = p.Weight / Math.Max(1m, without) });
+
+        foreach (AbstractModel m in models) Multiply(m, m.ModifyDamageMultiplicative(target, full, props, dealer, cardSource, cardPlay));
+        foreach (AbstractModel m in models) Multiply(m, m.ModifyDamageMultiplicativeLate(target, full, props, dealer, cardSource, cardPlay));
+        foreach (AbstractModel m in models)
+        {
+            decimal cap = m.ModifyDamageCap(target, props, dealer, cardSource, cardPlay);
+            full = Math.Min(full, cap);
+            without = Math.Min(without, cap);
+        }
+
+        // The replica must reproduce the game's own result before its counterfactual is trusted.
+        if ((int)Math.Max(0m, full) != (int)actual) return;
+        List<Part> replay = new();
+        if (added && cardPlay != null && Replays.TryGetValue(cardPlay.Card, out var extra)
+            && cardPlay.PlayIndex >= cardPlay.PlayCount - extra.Sum(p => p.Weight)) replay = extra;
+        if (parts.Count > 0 || replay.Count > 0) Hits[(dealerId, targetId)] = new Pending(added, attacker, actual, Math.Max(0m, without), parts, replay);
+
+        void Multiply(AbstractModel m, decimal factor)
+        {
+            decimal own = factor;
+            if (m is VulnerablePower or WeakPower && factor != 1m && ((PowerModel)m).Owner.IsMonster)
+            {
+                // Debilitate has no factor of its own: it doubles the effect of Vulnerable and Weak
+                // from inside them. Relics and Cruelty that do the same belong to the player hitting
+                // or being hit.
+                var power = (PowerModel)m;
+                uint id = power.Owner.CombatId ?? 0;
+                DebilitatePower? debilitate = power.Owner.GetPower<DebilitatePower>();
+                decimal single = debilitate == null ? factor : (factor + 1m) / 2m;
+                decimal plain = power.DynamicVars[m is VulnerablePower ? "DamageIncrease" : "DamageDecrease"].BaseValue;
+                ulong owner = Ledger.ActiveOwner(id, power.Id.Entry, power.Amount);
+                ulong doubler = debilitate == null ? 0 : Ledger.ActiveOwner(id, debilitate.Id.Entry, debilitate.Amount);
+                if (doubler != 0 && doubler != attacker) own = single;
+                if (owner != 0 && owner != attacker)
+                {
+                    own = 1m;
+                    parts.Add(new Part(owner, power.Id.Entry, Math.Abs(plain - 1m)));
+                    if (single != plain) parts.Add(new Part(added ? attacker : PlayerOf(target), power.Id.Entry, Math.Abs(single - plain)));
+                }
+                if (own != factor && debilitate != null) parts.Add(new Part(doubler, debilitate.Id.Entry, Math.Abs(factor - single)));
+            }
+            else if (added ? factor > 1m : factor < 1m && m is PowerModel p && p.Owner == dealer)
+            {
+                ulong helper = Helper(m);
+                if (helper != 0)
+                {
+                    own = 1m;
+                    parts.Add(new Part(helper, m.Id.Entry, Math.Abs(factor - 1m)));
+                }
+            }
+            full *= factor;
+            without *= own;
+        }
+
+        // The player behind a modifier, or 0 if that is the attacker or no player at all.
+        ulong Helper(AbstractModel m)
+        {
+            ulong id = m switch
+            {
+                PowerModel p when PlayerOf(p.Owner) is var holder && holder != 0 && holder != attacker => holder,
+                PowerModel p => PlayerOf(p.Applier),
+                RelicModel r => r.Owner?.NetId ?? 0,
+                _ => 0,
+            };
+            return id == attacker ? 0 : id;
+        }
+    }
+
+    public static void OnDamage(DamageReceivedEntry entry)
+    {
+        if (!entry.Result.Props.IsPoweredAttack()) return;
+        if (entry.Dealer?.CombatId is not uint dealerId || entry.Receiver.CombatId is not uint targetId) return;
+        if (!Hits.Remove((dealerId, targetId), out Pending? hit)) return;
+
+        foreach (var (player, power, amount) in Credits(hit, entry.Result.TotalDamage))
+            ModEntry.Recorder?.RecordHook("DamageAssist", () => new
+            {
+                power, effect = hit.Added ? "damageAdded" : "damagePrevented", playerNetId = player.ToString(), amount,
+                dealer = CombatEventData.Creature(entry.Dealer), target = CombatEventData.Creature(entry.Receiver),
+            });
+    }
+
+    private static List<(ulong player, string power, int amount)> Credits(Pending hit, int dealt)
+    {
+        var credits = new List<(ulong, string, int)>();
+        int total = hit.Parts.Count == 0 ? 0 : hit.Added ? AssistLedger.Added(dealt, hit.Without) : AssistLedger.Prevented(hit.Actual, hit.Without);
+        Share(hit.Parts, total);
+        // What is left of a Tag Team play after the other helpers would not have been dealt at all.
+        if (hit.Added) Share(hit.Replay, dealt - total);
+        return credits;
+
+        void Share(List<Part> parts, int sum)
+        {
+            int[] amounts = AssistLedger.Split(sum, parts.Select(p => p.Weight).ToList());
+            for (int i = 0; i < parts.Count; i++)
+                if (amounts[i] > 0 && parts[i].Player != 0 && parts[i].Player != hit.Attacker) credits.Add((parts[i].Player, parts[i].Power, amounts[i]));
+        }
+    }
+
+    internal static void Guard(Action action)
+    {
+        try { action(); }
+        catch (Exception e) { Godot.GD.PushWarning("[RunStats] damage assist hook failed: " + e); }
+    }
+}
+
+[HarmonyPatch(typeof(Hook), nameof(Hook.ModifyDamage))]
+public static class DamageAssistPatch
+{
+    [HarmonyPostfix]
+    public static void Postfix(IRunState runState, ICombatState? combatState, Creature? target, Creature? dealer, decimal damage, ValueProp props,
+        CardModel? cardSource, CardPlay? cardPlay, ModifyDamageHookType modifyDamageHookType, CardPreviewMode previewMode, decimal __result)
+    {
+        if (previewMode != CardPreviewMode.None || modifyDamageHookType != ModifyDamageHookType.All) return;
+        if (target == null || dealer == null || target.IsMonster == dealer.IsMonster || !props.IsPoweredAttack()) return;
+        DamageAssists.Guard(() => DamageAssists.OnDamageComputed(runState, combatState, target, dealer, damage, props, cardSource, cardPlay, __result));
+    }
+}
+
+[HarmonyPatch(typeof(Hook), nameof(Hook.ModifyCardPlayCount))]
+public static class CardPlayCountPatch
+{
+    [HarmonyPostfix]
+    public static void Postfix(CardModel card, List<AbstractModel> modifyingModels) => DamageAssists.Guard(() => DamageAssists.OnPlayCount(card, modifyingModels));
+}
+
+[HarmonyPatch(typeof(TemporaryStrengthPower), nameof(TemporaryStrengthPower.AfterSideTurnEnd))]
+public static class GivenStrengthEndPatch
+{
+    [HarmonyPrefix]
+    public static void Prefix(TemporaryStrengthPower __instance, IEnumerable<Creature> participants)
+    {
+        if (participants.Contains(__instance.Owner)) DamageAssists.Guard(() => DamageAssists.OnTemporaryStrengthEnding(__instance));
+    }
+}

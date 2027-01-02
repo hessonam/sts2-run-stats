@@ -10,7 +10,7 @@ void Check(string name, object? expected, object? actual)
 }
 
 const ulong A = 1, B = 2;
-var ledger = new DebuffLedger();
+var ledger = new AssistLedger();
 ledger.Add(7, "VULNERABLE", A, 2);
 Check("first applier is credited", A, ledger.ActiveOwner(7, "VULNERABLE", 2));
 ledger.Add(7, "VULNERABLE", B, 2);
@@ -25,11 +25,27 @@ ledger.Add(9, "WEAK", 0, 1);
 ledger.Add(9, "WEAK", A, 1);
 Check("stacks no player applied earn nothing", 0UL, ledger.ActiveOwner(9, "WEAK", 2));
 
-Check("10 damage made 15", 5, DebuffLedger.Added(15, 10m));
-Check("fractions round down as in the game", 5, DebuffLedger.Added(16, 11.25m));
-Check("a kill that needed no help earns nothing", 0, DebuffLedger.Added(8, 10m));
-Check("a kill that needed some help earns that part", 2, DebuffLedger.Added(12, 10m));
-Check("Weak on a 20 damage attack", 5, DebuffLedger.Prevented(15m, 20m));
+Check("10 damage made 15", 5, AssistLedger.Added(15, 10m));
+Check("fractions round down as in the game", 5, AssistLedger.Added(16, 11.25m));
+Check("a kill that needed no help earns nothing", 0, AssistLedger.Added(8, 10m));
+Check("a kill that needed some help earns that part", 2, AssistLedger.Added(12, 10m));
+Check("Weak on a 20 damage attack", 5, AssistLedger.Prevented(15m, 20m));
+
+ledger.Add(3, "STRENGTH", A, 2);
+ledger.Add(3, "STRENGTH", B, 5);
+string Shares(long now) => string.Join(",", ledger.Shares(3, "STRENGTH", now).OrderBy(s => s.Key).Select(s => $"{s.Key}:{s.Value}"));
+Check("every stack of Strength counts", "1:2,2:5", Shares(7));
+ledger.Take(3, "STRENGTH", 5, B);
+Check("a teammate's temporary Strength ends", "1:2", Shares(2));
+ledger.Add(3, "STRENGTH", B, 4);
+ledger.Take(3, "STRENGTH", 3);
+Check("otherwise the oldest stacks go first", "2:3", Shares(3));
+
+string Split(int total, params decimal[] weights) => string.Join(",", AssistLedger.Split(total, weights));
+Check("Vulnerable and Debilitate share 10 damage made 20", "5,5", Split(10, 0.5m, 0.5m));
+Check("Vulnerable and a double Knockdown share 10 made 30", "7,13", Split(20, 0.5m, 1m));
+Check("parts always add up", "3,4,3", Split(10, 1m, 1.01m, 1m));
+Check("nothing to share", "0", Split(5, 0m));
 
 string dir = Directory.CreateTempSubdirectory().FullName;
 Check("no recordings", null, RecordedRuns.Events(dir, null, 0));

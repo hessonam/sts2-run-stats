@@ -30,9 +30,9 @@ test("a won fight, with an abandoned attempt before it", () => {
   l.ev("PowerReceivedEntry", { payload: { receiver: mob(), power: "VULNERABLE_POWER", amount: 2 } }, "c");
   l.block("1", 4);
   l.hurt("1", 90, 8, 0);
-  l.ev("DebuffAssist", { effect: "damageAdded", applierNetId: "2", amount: 6, dealer: pc("1", 90) });
-  l.ev("DebuffAssist", { effect: "damageAdded", applierNetId: "1", amount: 5, dealer: pc("1", 90) });
-  l.ev("DebuffAssist", { effect: "damagePrevented", applierNetId: "2", amount: 3, dealer: mob() });
+  l.ev("DamageAssist", { power: "VULNERABLE_POWER", effect: "damageAdded", playerNetId: "2", amount: 6, dealer: pc("1", 90) });
+  l.ev("DamageAssist", { power: "KNOCKDOWN_POWER", effect: "damageAdded", playerNetId: "2", amount: 4, dealer: pc("1", 90) });
+  l.ev("DamageAssist", { power: "WEAK_POWER", effect: "damagePrevented", playerNetId: "2", amount: 3, dealer: mob() });
   l.round(2);
   l.ev("TurnStarted", state(pc("1", 90, 0), pc("2", 90)));
   l.hurt("1", 25, 0, 65);
@@ -48,9 +48,9 @@ test("a won fight, with an abandoned attempt before it", () => {
   assert.equal(bo.blockGiven, 12, "block on an ally belongs to the giver");
   assert.equal(ann.blockEfficiency, 2 / 4);
   assert.equal(bo.blockEfficiency, 6 / 12);
-  assert.equal(bo.assists, 9);
-  assert.equal(ann.assists, 0, "a player's own Vulnerable is not an assist");
-  assert.equal(ann.selfAdded, 5);
+  assert.equal(bo.assistDamage, 10);
+  assert.deepEqual(bo.assistBy, { VULNERABLE_POWER: 6, KNOCKDOWN_POWER: 4 });
+  assert.equal(bo.assistPrevented, 3);
   assert.equal(bo.kills, 1);
   assert.deepEqual(r.cards.find(c => c.card === "STRIKE"), { playerNetId: "1", card: "STRIKE", plays: 2, energy: 1, damage: 20, block: 0, debuffs: 0 });
   assert.deepEqual(ann.best, { damage: 20, floor: 1, round: 1, cards: { STRIKE: 20 } });

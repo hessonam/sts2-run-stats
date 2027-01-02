@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="sts2"><HintPath>../../game-refs/sts2.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>../../game-refs/GodotSharp.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>../../game-refs/0Harmony.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="RunStats"><HintPath>../../mod/RunStats/bin/Release/net9.0/RunStats.dll</HintPath><Private>true</Private></Reference>
+    <ProjectReference Include="Sentry/Sentry.Godot.csproj" />
+    <Compile Remove="Sentry/**" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,117 @@
+// Runs the assist calculation over the game's own power classes, without the game.
+using System.Collections;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.ValueProps;
+using RunStats;
+
+const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+int failures = 0;
+uint ids = 0;
+
+void Set(object o, string field, object? value)
+{
+    for (Type? t = o.GetType(); t != null; t = t.BaseType)
+        if ((t.GetField(field, Any | BindingFlags.DeclaredOnly) ?? t.GetField($"<{field}>k__BackingField", Any | BindingFlags.DeclaredOnly)) is { } f) { f.SetValue(o, value); return; }
+    throw new MissingFieldException(o.GetType().Name, field);
+}
+T Blank<T>() => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
+Creature NewCreature(ulong player)
+{
+    var c = Blank<Creature>();
+    Set(c, "_powers", new List<PowerModel>());
+    Set(c, "CombatId", ++ids);
+    if (player == 0) { Set(c, "Monster", Blank<BygoneEffigy>()); return c; }
+    var p = Blank<Player>();
+    Set(p, "NetId", player); Set(p, "_relics", new List<RelicModel>()); Set(p, "Creature", c);
+    Set(c, "Player", p);
+    return c;
+}
+var ledger = (AssistLedger)typeof(DamageAssists).GetField("Ledger", Any)!.GetValue(null)!;
+T Give<T>(Creature owner, int amount, Creature? applier) where T : PowerModel, new()
+{
+    var power = owner.GetPower<T>();
+    if (power == null || power.InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.Instanced)
+    {
+        power = Blank<T>();
+        Set(power, "Id", ModelDb.GetId<T>()); Set(power, "IsMutable", true); Set(power, "_owner", owner); Set(power, "_applier", applier);
+        if (power is VigorPower) Set(power, "_internalData", typeof(VigorPower).GetMethod("InitInternalData", Any)!.Invoke(power, null));
+        ((List<PowerModel>)owner.Powers).Add(power);
+    }
+    Set(power, "_amount", power.Amount + amount);
+    if (owner.IsMonster ? power is VulnerablePower or WeakPower or DebilitatePower : power is StrengthPower or VigorPower)
+        ledger.Add(owner.CombatId!.Value, power.Id.Entry, applier?.Player?.NetId ?? 0, amount);
+    return power;
+}
+
+Creature ann = null!, bo = null!, cy = null!, mob = null!;
+void Hit(string name, string expected, int expectedDamage, Action setUp, Creature? by = null, Creature? on = null, int damage = 10, CardPlay? play = null)
+{
+    DamageAssists.Clear();
+    ann = NewCreature(1); bo = NewCreature(2); cy = NewCreature(3); mob = NewCreature(0);
+    setUp();
+    Creature dealer = by == null ? ann : mob, target = by == null ? mob : ann;
+    var models = new[] { ann, bo, cy, mob }.SelectMany(c => c.Powers).Cast<AbstractModel>().ToList();
+    var run = DispatchProxy.Create<IRunState, FakeRun>();
+    ((FakeRun)(object)run).Models = models;
+    decimal dealt = damage;
+    foreach (var m in models) dealt += m.ModifyDamageAdditive(target, dealt, ValueProp.Move, dealer, null, null);
+    foreach (var m in models) dealt *= m.ModifyDamageMultiplicative(target, dealt, ValueProp.Move, dealer, null, null);
+    DamageAssists.OnDamageComputed(run, null, target, dealer, damage, ValueProp.Move, null, play, dealt);
+    var hits = (IDictionary)typeof(DamageAssists).GetField("Hits", Any)!.GetValue(null)!;
+    string got = "";
+    foreach (object hit in hits.Values)
+        got = string.Join(", ", ((IEnumerable<(ulong player, string power, int amount)>)typeof(DamageAssists).GetMethod("Credits", Any)!.Invoke(null, [hit, (int)dealt])!)
+            .Select(c => $"{new[] { "", "Ann", "Bo", "Cy" }[c.player]} {c.power.Replace("_POWER", "")} {c.amount}"));
+    bool ok = got == expected && (int)dealt == expectedDamage;
+    if (!ok) failures++;
+    Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {name}{(ok ? "" : $": expected {expectedDamage} [{expected}], got {(int)dealt} [{got}]")}");
+}
+
+// Ann hits for 10 unless the case says otherwise.
+Hit("no help", "", 10, () => { });
+Hit("Bo's Vulnerable", "Bo VULNERABLE 5", 15, () => Give<VulnerablePower>(mob, 2, bo));
+Hit("her own Vulnerable is not help", "", 15, () => Give<VulnerablePower>(mob, 2, ann));
+Hit("Cy's Debilitate doubles Bo's Vulnerable", "Bo VULNERABLE 5, Cy DEBILITATE 5", 20, () => { Give<VulnerablePower>(mob, 2, bo); Give<DebilitatePower>(mob, 2, cy); });
+Hit("Cy's Debilitate doubles her own Vulnerable", "Cy DEBILITATE 5", 20, () => { Give<VulnerablePower>(mob, 2, ann); Give<DebilitatePower>(mob, 2, cy); });
+Hit("her Debilitate doubles Bo's Vulnerable", "Bo VULNERABLE 5", 20, () => { Give<VulnerablePower>(mob, 2, bo); Give<DebilitatePower>(mob, 2, ann); });
+Hit("her Cruelty on Bo's Vulnerable is her own", "Bo VULNERABLE 5", 17, () => { Give<VulnerablePower>(mob, 2, bo); Give<CrueltyPower>(ann, 25, ann); });
+Hit("Debilitate alone does nothing", "", 10, () => Give<DebilitatePower>(mob, 2, cy));
+Hit("Bo's Knockdown", "Bo KNOCKDOWN 10", 20, () => Give<KnockdownPower>(mob, 2, bo));
+Hit("her own Knockdown", "", 10, () => Give<KnockdownPower>(mob, 2, ann));
+Hit("Bo's Flanking", "Bo FLANKING 10", 20, () => Give<FlankingPower>(mob, 2, bo));
+Hit("Knockdowns from Bo and an upgraded one from Cy", "Bo KNOCKDOWN 17, Cy KNOCKDOWN 33", 60, () => { Give<KnockdownPower>(mob, 2, bo); Give<KnockdownPower>(mob, 3, cy); });
+Hit("Strength from Bo, some her own", "Bo STRENGTH 4", 16, () => { Give<StrengthPower>(ann, 2, ann); Give<StrengthPower>(ann, 4, bo); });
+Hit("Vigor from Bo", "Bo VIGOR 6", 16, () => Give<VigorPower>(ann, 6, bo));
+Hit("Strength from Bo under Cy's Knockdown", "Bo STRENGTH 15, Cy KNOCKDOWN 15", 40, () => { Give<StrengthPower>(ann, 10, bo); Give<KnockdownPower>(mob, 2, cy); }, damage: 10);
+
+var strike = Blank<StrikeIronclad>();
+CardPlay Play(int index, int count) => new() { Card = strike, Player = null!, Target = null, ResultPile = default, Resources = default, IsAutoPlay = false, PlayIndex = index, PlayCount = count };
+void TagTeam() => DamageAssists.OnPlayCount(strike, [Give<TagTeamPower>(mob, 1, bo)]);
+Hit("the play she made anyway", "", 10, TagTeam, play: Play(0, 2));
+Hit("the play Bo's Tag Team added", "Bo TAG_TEAM 10", 10, TagTeam, play: Play(1, 2));
+Hit("a Tag Team play with Cy's Vulnerable", "Cy VULNERABLE 5, Bo TAG_TEAM 10", 15, () => { TagTeam(); Give<VulnerablePower>(mob, 1, cy); }, play: Play(1, 2));
+
+// The enemy hits Ann for 20.
+Creature enemy = NewCreature(0);
+Hit("Bo's Weak", "Bo WEAK 5", 15, () => Give<WeakPower>(mob, 1, bo), enemy, damage: 20);
+Hit("Cy's Debilitate doubles Bo's Weak", "Bo WEAK 5, Cy DEBILITATE 5", 10, () => { Give<WeakPower>(mob, 1, bo); Give<DebilitatePower>(mob, 1, cy); }, enemy, damage: 20);
+Hit("Weak of no player", "", 15, () => Give<WeakPower>(mob, 1, null), enemy, damage: 20);
+
+Console.WriteLine(failures == 0 ? "All passed" : $"{failures} failed");
+return failures == 0 ? 0 : 1;
+
+public class FakeRun : DispatchProxy
+{
+    public IEnumerable<AbstractModel> Models = [];
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name == "IterateHookListeners" ? Models : throw new NotSupportedException(method.Name);
+}

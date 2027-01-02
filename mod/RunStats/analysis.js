@@ -22,7 +22,7 @@
     return [...best.values()].sort((a, b) => a.order - b.order);
   }
 
-  const blank = () => ({ damage: 0, blockGiven: 0, blockUsed: 0, assistDamage: 0, assistPrevented: 0, selfAdded: 0, strengthPrevented: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {} });
+  const blank = () => ({ damage: 0, blockGiven: 0, blockUsed: 0, assistDamage: 0, assistPrevented: 0, strengthPrevented: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
 
   function analyzeFight(attempt) {
     const players = {}, cards = {}, actions = {}, pool = {};
@@ -92,11 +92,10 @@
         case "PowerReceivedEntry":
           if (/^(VULNERABLE|WEAK)/.test(p.power) && p.amount > 0 && action?.card && !p.receiver?.playerNetId) C(action.player, action.card).debuffs += p.amount;
           break;
-        case "DebuffAssist": {
-          const s = P(d.applierNetId);
+        case "DamageAssist": {
+          const s = P(d.playerNetId);
           if (d.effect === "damagePrevented") s.assistPrevented += d.amount;
-          else if (dealerOf(d.dealer) === d.applierNetId) s.selfAdded += d.amount;
-          else s.assistDamage += d.amount;
+          else { s.assistDamage += d.amount; s.assistBy[d.power] = (s.assistBy[d.power] ?? 0) + d.amount; }
           break;
         }
         case "StrengthMitigationCredited":
@@ -127,6 +126,7 @@
       for (const [id, s] of Object.entries(f.players)) {
         const t = total[id] ||= { ...blank(), turnDamage: [], best: null };
         for (const k in s) if (typeof s[k] === "number") t[k] += s[k];
+        for (const k in s.assistBy) t.assistBy[k] = (t.assistBy[k] ?? 0) + s.assistBy[k];
         for (let r = 1; r <= Math.max(f.turns, 1); r++) {
           const damage = s.turns[r] ?? 0;
           t.turnDamage.push(damage);
@@ -142,7 +142,6 @@
       const who = start.players.find(p => p.netId === id) ?? {};
       return {
         id, name: who.name ?? id, character: who.character, ...t,
-        assists: t.assistDamage + t.assistPrevented + t.strengthPrevented,
         blockEfficiency: t.blockGiven ? t.blockUsed / t.blockGiven : null,
         perEnergy: t.energy ? (t.damage + t.blockGiven) / t.energy : null,
       };

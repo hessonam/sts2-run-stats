@@ -57,7 +57,7 @@ public sealed class RunStatsTracker
             // A setup without a preceding CombatEnded is a restarted fight: drop the aborted attempt.
             snapshot.ClearInProgress();
             StrengthMitigation.ClearPending();
-            DebuffAssists.Clear();
+            DamageAssists.Clear();
             snapshot.InCombat = true;
             foreach (Player player in state.Players) RefreshIdentity(snapshot, player);
         });
@@ -193,7 +193,7 @@ public sealed class RunStatsTracker
             }
             case DamageReceivedEntry damage:
             {
-                DebuffAssists.OnDamage(damage);
+                DamageAssists.OnDamage(damage);
                 if (IsFriendly(damage.Receiver))
                 {
                     if (damage.Dealer != null && damage.Dealer.IsMonster)
@@ -231,7 +231,7 @@ public sealed class RunStatsTracker
                 if (IsFriendly(power.Power.Owner)) return;
                 SourcelessDamage.OnPowerChanged(snapshot, power);
                 StrengthMitigation.OnPowerChanged(snapshot, power);
-                DebuffAssists.OnPowerChanged(power);
+                DamageAssists.OnPowerChanged(power);
                 Player? owner = OwnerOf(power.Applier);
                 if (owner == null || power.Amount <= 0) return;
                 long stacks = (long)power.Amount;

@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../mod/RunStats/src/DebuffLedger.cs" />
+    <Compile Include="../../mod/RunStats/src/AssistLedger.cs" />
     <Compile Include="../../mod/RunStats/src/RecordedRuns.cs" />
     <Compile Include="../../mod/RunStats/src/StatsHttpServer.cs" />
   </ItemGroup>
