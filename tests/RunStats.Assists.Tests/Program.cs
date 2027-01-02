@@ -63,8 +63,8 @@ void Hit(string name, string expected, int expectedDamage, Action setUp, Creatur
     var run = DispatchProxy.Create<IRunState, FakeRun>();
     ((FakeRun)(object)run).Models = models;
     decimal dealt = damage;
-    foreach (var m in models) dealt += m.ModifyDamageAdditive(target, dealt, ValueProp.Move, dealer, card, null);
-    foreach (var m in models) dealt *= m.ModifyDamageMultiplicative(target, dealt, ValueProp.Move, dealer, card, null);
+    foreach (var m in models) dealt += m.ModifyDamageAdditive(target, dealt, ValueProp.Move, dealer, card, play);
+    foreach (var m in models) dealt *= m.ModifyDamageMultiplicative(target, dealt, ValueProp.Move, dealer, card, play);
     foreach (var m in models) dealt = Math.Min(dealt, m.ModifyDamageCap(target, ValueProp.Move, dealer, card, null));
     DamageAssists.OnDamageComputed(run, null, target, dealer, damage, ValueProp.Move, card, play, dealt);
     var hits = (IDictionary)typeof(DamageAssists).GetField("Hits", Any)!.GetValue(null)!;
@@ -90,6 +90,18 @@ Hit("Bo's Cruelty does nothing for her own Vulnerable", "", 15, () => { Give<Vul
 Hit("her Cruelty on her own Vulnerable", "", 17, () => { Give<VulnerablePower>(mob, 2, ann); Give<CrueltyPower>(ann, 25, ann); });
 Hit("Cy's Debilitate doubles her Cruelty too", "Bo VULNERABLE 5, Cy DEBILITATE 7", 25, () => { Give<VulnerablePower>(mob, 2, bo); Give<CrueltyPower>(ann, 25, ann); Give<DebilitatePower>(mob, 2, cy); });
 Hit("Bo's Strength is his own", "", 10, () => Give<StrengthPower>(bo, 5, bo));
+CardPlay Cost(int energy) { var c = Blank<Shiv>(); Set(c, "IsMutable", true); return new CardPlay { Card = c, Player = ann.Player!, Target = null, ResultPile = default, Resources = new ResourceInfo { EnergySpent = energy, EnergyValue = energy, StarsSpent = 0, StarValue = 0 }, IsAutoPlay = false, PlayIndex = 0, PlayCount = 1 }; }
+void Free(string name, string expected, int damage, int energy, Action setUp)
+{
+    CardPlay play = Cost(energy);
+    Hit(name, expected, damage, () => { Set(play.Card, "_owner", ann.Player); setUp(); }, play: play, card: play.Card);
+}
+Free("Bo's One For All on her free attack", "Bo ONE_FOR_ALL 3", 13, 0, () => Give<OneForAllPower>(ann, 3, bo));
+Free("Bo's One For All on an attack she paid for", "", 10, 1, () => Give<OneForAllPower>(ann, 3, bo));
+Free("her own One For All", "", 13, 0, () => Give<OneForAllPower>(ann, 3, ann));
+Free("One For Alls from her, Bo and Cy", "Bo ONE_FOR_ALL 3, Cy ONE_FOR_ALL 4", 20, 0, () => { Give<OneForAllPower>(ann, 3, ann); Give<OneForAllPower>(ann, 3, bo); Give<OneForAllPower>(ann, 4, cy); });
+Free("Bo's own copy of One For All does nothing for her", "", 10, 0, () => Give<OneForAllPower>(bo, 3, bo));
+Free("Bo's One For All under Cy's Vulnerable", "Bo ONE_FOR_ALL 3, Cy VULNERABLE 6", 19, 0, () => { Give<OneForAllPower>(ann, 3, bo); Give<VulnerablePower>(mob, 2, cy); });
 Hit("Bo's Leadership", "Bo LEADERSHIP 3", 13, () => Give<LeadershipPower>(bo, 3, bo));
 Hit("her own Leadership", "", 10, () => Give<LeadershipPower>(ann, 3, ann));
 Hit("Hang stacked by her and Bo", "Bo HANG 15", 40, () => { Give<HangPower>(mob, 2, bo); Give<HangPower>(mob, 2, ann); }, card: Blank<Hang>());
