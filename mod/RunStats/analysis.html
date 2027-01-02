@@ -102,7 +102,7 @@ function detail(p, f) {
   const unused = [[p.wastedDamage, "damage to enemies already dying"], [p.helpGiven - p.prevented, "damage prevention"]].filter(([n]) => n >= 0.5).map(([n, what]) => `${fmt(n)} ${what}`).join(", ");
   const use = [p.energy && `${one(A.score(p) / p.energy)} ${solo() ? "damage" : "score"} per energy`, `${fmt(p.hpLost)} HP lost`].filter(Boolean).join(", ");
   const cards = (f ? f.cards : run.cards).filter(c => c.playerNetId === p.id && c.damage + c.block).sort((a, b) => b.damage + b.block - a.damage - a.block).slice(0, 5);
-  const cols = [["Damage", "damage"], ["Block for teammates", "block"]].filter(([, k]) => cards.some(c => c[k]));
+  const cols = [["Damage", "damage"], ["Team block", "block"]].filter(([, k]) => cards.some(c => c[k]));
   const helped = Object.entries(p.assistBy).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(pretty(k.replace(/_POWER$/, "")))} ${fmt(n)}`).join(", ");
   const parts = [`${fmt(p.damage)} damage`, p.assisted && `− ${fmt(p.assisted)} added by teammates`, p.assists && `+ ${fmt(p.assists)} assists`, p.prevented && `+ 1.25 × ${fmt(p.prevented)} prevented`].filter(Boolean);
   return (!solo() && parts.length > 1 ? `<p>Score: ${parts.join(" ")}.</p>` : "") + (helped ? `<p>Assists: ${helped}.</p>` : "") + (unused ? `<p>Made no difference: ${unused}.</p>` : "") + `<p>${use}.</p>`
