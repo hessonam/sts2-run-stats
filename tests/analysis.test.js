@@ -52,10 +52,6 @@ test("a won fight, with an abandoned attempt before it", () => {
   assert.equal(ann.assists, 0, "a player's own Vulnerable is not an assist");
   assert.equal(ann.selfAdded, 5);
   assert.equal(bo.kills, 1);
-  assert.equal(bo.clutchDamage, 30);
-  assert.ok(Math.abs(bo.clutch - (1 - 42 / 66)) < 1e-9);
-  assert.equal(ann.bestTurn, 20);
-  assert.equal(ann.medianTurn, 10);
   assert.deepEqual(r.cards.find(c => c.card === "STRIKE"), { playerNetId: "1", card: "STRIKE", plays: 2, energy: 1, damage: 20, block: 0, debuffs: 0 });
   assert.deepEqual(ann.best, { damage: 20, floor: 1, round: 1, cards: { STRIKE: 20 } });
   assert.equal(r.cards.find(c => c.card === "SHIELD_ALLY").debuffs, 2);

@@ -3,8 +3,6 @@
 (function (root) {
   const short = id => typeof id === "string" && id.includes(".") ? id.slice(id.indexOf(".") + 1) : id;
   const sum = xs => xs.reduce((a, b) => a + b, 0);
-  const median = xs => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-  const CLUTCH = 0.3;
 
   // A retried fight appears once per attempt. The won attempt counts, or the latest if none was won.
   function countedAttempts(events) {
@@ -24,15 +22,13 @@
     return [...best.values()].sort((a, b) => a.order - b.order);
   }
 
-  const blank = () => ({ damage: 0, blockGiven: 0, blockUsed: 0, assistDamage: 0, assistPrevented: 0, selfAdded: 0, strengthPrevented: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, clutchDamage: 0, clutchBlock: 0, turns: {}, turnCards: {} });
+  const blank = () => ({ damage: 0, blockGiven: 0, blockUsed: 0, assistDamage: 0, assistPrevented: 0, selfAdded: 0, strengthPrevented: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {} });
 
   function analyzeFight(attempt) {
-    const players = {}, cards = {}, actions = {}, pool = {}, hp = {};
-    let clutchTurns = 0, totalTurns = 0, lastClutchRound = null, lastRound = null;
+    const players = {}, cards = {}, actions = {}, pool = {};
+    let totalTurns = 0, lastRound = null;
     const P = id => players[id] ||= blank();
     const C = (id, card) => cards[id + "|" + card] ||= { playerNetId: id, card, plays: 0, energy: 0, damage: 0, block: 0, debuffs: 0 };
-    const inClutch = () => Object.values(hp).some(h => h.hp > 0 && h.hp / h.max <= CLUTCH);
-    const seen = c => { if (c?.playerNetId && c.maxHp > 0) hp[c.playerNetId] = { hp: c.hp, max: c.maxHp }; };
     const dealerOf = c => c?.playerNetId ?? c?.petOwnerNetId;
 
     for (const e of attempt.events) {
@@ -42,14 +38,12 @@
         case "CombatSetUp": case "CombatBegan": case "TurnStarted": case "TurnEnded": case "CreaturesChanged": case "CombatEnded":
           for (const q of d.players ?? []) P(q.netId);
           for (const { creature: c } of d.creatures ?? []) {
-            seen(c);
             if (!c.playerNetId) continue;
             // Block that expired since the last look is no longer there to absorb anything.
             const held = pool[c.playerNetId], total = held ? sum(Object.values(held)) : 0;
             if (total > c.block) for (const g in held) held[g] *= c.block / total;
           }
           if (e.type === "TurnStarted" && round !== lastRound) { lastRound = round; totalTurns++; }
-          if (inClutch() && round !== lastClutchRound) { lastClutchRound = round; clutchTurns++; }
           break;
         case "CardPlayed": {
           const card = d.card.id + (d.card.upgradeLevel ? "+" : "");
@@ -67,7 +61,6 @@
           if (!to) break;
           const giver = action?.player ?? to;
           P(giver).blockGiven += p.amount;
-          if (inClutch()) P(giver).clutchBlock += p.amount;
           if (action?.card) C(action.player, action.card).block += p.amount;
           (pool[to] ||= {})[giver] = (pool[to][giver] ?? 0) + p.amount;
           break;
@@ -75,7 +68,6 @@
         case "DamageReceivedEntry": {
           const r = p.result, to = r.receiver;
           if (to.playerNetId) {
-            seen(to);
             P(to.playerNetId).hpLost += r.unblockedDamage;
             const held = pool[to.playerNetId] ?? {}, total = sum(Object.values(held));
             if (total > 0) for (const g in held) {
@@ -89,7 +81,6 @@
             s.damage += r.totalDamage;
             s.turns[round] = (s.turns[round] ?? 0) + r.totalDamage;
             if (r.wasTargetKilled) s.kills++;
-            if (inClutch()) s.clutchDamage += r.totalDamage;
             if (action?.card && action.player === from) {
               C(from, action.card).damage += r.totalDamage;
               const played = s.turnCards[round] ||= {};
@@ -111,10 +102,9 @@
         case "StrengthMitigationCredited":
           for (const q of d.shares) P(q.playerNetId).strengthPrevented += q.prevented;
           break;
-        case "PlayerHeal": seen(d.player); break;
       }
     }
-    return { floor: attempt.context.floor, act: attempt.context.act, encounter: attempt.context.encounter, won: attempt.won, turns: totalTurns, clutchTurns, players, cards: Object.values(cards) };
+    return { floor: attempt.context.floor, act: attempt.context.act, encounter: attempt.context.encounter, won: attempt.won, turns: totalTurns, players, cards: Object.values(cards) };
   }
 
   const kindOf = encounter => /_BOSS$/.test(encounter) ? "boss" : /_ELITE$/.test(encounter) ? "elite" : "monster";
@@ -148,8 +138,6 @@
         for (const k of ["plays", "energy", "damage", "block", "debuffs"]) t[k] += c[k];
       }
     }
-    const team = k => sum(Object.values(total).map(t => t[k]));
-    const all = { damage: team("damage"), block: team("blockGiven"), clutch: team("clutchDamage") + team("clutchBlock") };
     const players = Object.entries(total).map(([id, t]) => {
       const who = start.players.find(p => p.netId === id) ?? {};
       return {
@@ -157,13 +145,10 @@
         assists: t.assistDamage + t.assistPrevented + t.strengthPrevented,
         blockEfficiency: t.blockGiven ? t.blockUsed / t.blockGiven : null,
         perEnergy: t.energy ? (t.damage + t.blockGiven) / t.energy : null,
-        // Share of the team's output while someone is in danger, less the usual share.
-        clutch: all.clutch ? (t.clutchDamage + t.clutchBlock) / all.clutch - (t.damage + t.blockGiven) / (all.damage + all.block) : null,
-        bestTurn: Math.max(0, ...t.turnDamage), medianTurn: median(t.turnDamage),
       };
     });
     const end = [...events].reverse().find(e => e.type === "RunEnded")?.data;
-    return { seed: start.seed, clutchTurns: sum(fights.map(f => f.clutchTurns)), turns: sum(fights.map(f => f.turns)), ascension: start.ascensionLevel, result: end ? (end.victory ? "won" : end.abandoned ? "abandoned" : "lost") : "in progress", players, fights, cards: Object.values(cards) };
+    return { seed: start.seed, ascension: start.ascensionLevel, result: end ? (end.victory ? "won" : end.abandoned ? "abandoned" : "lost") : "in progress", players, fights, cards: Object.values(cards) };
   }
 
   // Steam IDs are longer than a JavaScript number can hold, so they are read as text.

@@ -46,11 +46,13 @@ because their multiplicative effect has no equally clean attribution.
 | `mod/RunStats/src/StatsFile.cs` | Writes `RunStats/current.json` and per-run files under the game's user data dir |
 | `mod/RunStats/src/` | Includes structured combat-event recording and an append-only journal independent of totals |
 | `mod/RunStats/index.html` | The browser table and per-floor charts (polls `/stats.json` once a second) |
+| `mod/RunStats/analysis.html`, `analysis.js` | The analysis page, and the code that turns event logs and run history into its figures |
 | `tests/RunStats.Attribution.Tests/` | Game-free checks of the attribution rules: `dotnet run --project tests/RunStats.Attribution.Tests` |
 | `tools/` | `restore-modded-progress.sh` / `.ps1`: repair the modded save profile after a Steam Cloud collision |
 | `dist/` | `README.md` for friends; `RunStats.zip` (gitignored) bundles it with the DLL, manifest and scripts |
 | `notes/` | Research notes from the game's XML docs |
 | `tests/RunStats.Tests/` | Offline checks for event payload coverage and journal storage |
+| `tests/RunStats.Analysis.Tests/`, `tests/analysis.test.js` | Checks of debuff ownership, log reading and the analysis figures: `dotnet run --project tests/RunStats.Analysis.Tests`, `node --test tests/analysis.test.js` |
 | `decompiled/`, `game-refs/`, `reference-mods/` | Local only, gitignored: decompiled game source, game DLLs, other mods studied |
 
 ## Build and install
@@ -119,6 +121,20 @@ continuing a saved run picks up where the file left off. A restarted or reloaded
 discards the in-progress portion and resumes from the last finished combat. Each finished
 combat also appends a snapshot of the totals to the file's `floors` list, which is what the
 charts read.
+
+### Analysis
+
+`http://localhost:8765/analysis` reads the latest run's event log and the game's own run
+history. Nothing leaves the machine.
+
+- **This run**: HP lost in each fight, and each player's damage, assists and HP lost. Pick a
+  fight to see it alone; open a player for their turns, top cards and energy use.
+- **All runs**: the fights that cost the most HP. Players and cards are named only when they
+  differ by more than chance.
+
+*Assists* are the damage a player's Vulnerable added to teammates' hits, plus the damage their
+Weak and Strength loss prevented. *Usual* HP loss comes from your other runs, adjusted for
+party size and ascension.
 
 ## Event recordings
 
@@ -217,6 +233,9 @@ Since mod version `0.4.0` the log also covers the run around the fights:
 - `RunEnded` holds `victory`, `abandoned`, `startTime` and `buildId`. `startTime` with the seed
   identifies the matching `.run` file.
 - `PlayerHeal` is the HP a player is about to regain, in or out of combat, capped at the HP missing.
+- `DebuffAssist` is how much of a hit came from Vulnerable (`damageAdded`) or was stopped by Weak
+  (`damagePrevented`), credited to the player who owns the oldest stack. The hit is recomputed
+  without the debuff, so other modifiers are accounted for.
 
 This is an observation log, not a complete game replay. Paths not taken on the map, power removals
 and every internal state mutation are not recorded. Hook observations such as healing and Doom
