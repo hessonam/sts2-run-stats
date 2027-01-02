@@ -22,14 +22,68 @@
     return [...best.values()].sort((a, b) => a.order - b.order);
   }
 
-  const blank = () => ({ damage: 0, blockGiven: 0, blockUsed: 0, assistDamage: 0, assistPrevented: 0, strengthPrevented: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
+  const blank = () => ({ damage: 0, assists: 0, prevented: 0, block: 0, wastedDamage: 0, helpGiven: 0, blockGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
+
+  // Every part of the score counts one for one for now.
+  const WEIGHTS = { damage: 1, assists: 1, prevented: 1, block: 1 };
+  const score = s => sum(Object.keys(WEIGHTS).map(k => WEIGHTS[k] * s[k]));
+
+  // HP a player would have lost to these hits with only some of the block and debuffs in play.
+  function lossWith(log, block, debuff) {
+    let pool = 0, lost = 0;
+    for (const e of log) {
+      if (e.giver) { if (block(e.giver)) pool += e.amount; continue; }
+      const damage = e.blocked + e.unblocked + sum(e.cuts.map(c => debuff(c.player) ? 0 : c.amount));
+      const absorbed = e.unblockable ? 0 : Math.min(pool, Math.max(0, damage));
+      pool -= absorbed; lost += Math.max(0, damage - absorbed);
+    }
+    return lost;
+  }
+
+  // Who saved this player how much HP between two block resets. Their own block counts first, then
+  // their own debuffs, then teammates' help. Helpers who overlap get the average of what each
+  // would have added over every order they could have come in.
+  function savings(me, log) {
+    const none = lossWith(log, () => false, () => false), own = lossWith(log, p => p === me, () => false);
+    const mates = [...new Set(log.flatMap(e => e.giver ?? e.cuts.map(c => c.player)))].filter(p => p !== me), n = mates.length;
+    const fact = k => k < 2 ? 1 : k * fact(k - 1), lost = [];
+    for (let set = 0; set < 1 << n; set++) { const on = p => p === me || !!(set >> mates.indexOf(p) & 1); lost[set] = lossWith(log, on, on); }
+    const helped = {};
+    mates.forEach((p, i) => {
+      helped[p] = 0;
+      for (let set = 0; set < 1 << n; set++) {
+        if (set >> i & 1) continue;
+        const size = set.toString(2).replace(/0/g, "").length;
+        helped[p] += fact(size) * fact(n - size - 1) / fact(n) * (lost[set] - lost[set | 1 << i]);
+      }
+    });
+    return { block: none - own, debuffs: own - lost[0], helped };
+  }
 
   function analyzeFight(attempt) {
-    const players = {}, cards = {}, actions = {}, pool = {};
+    const players = {}, cards = {}, actions = {}, guard = {}, hits = [], last = {}, lastOn = {};
     let totalTurns = 0, lastRound = null;
     const P = id => players[id] ||= blank();
     const C = (id, card) => cards[id + "|" + card] ||= { playerNetId: id, card, plays: 0, energy: 0, damage: 0, block: 0, debuffs: 0 };
+    const G = id => guard[id] ||= { own: 0, mates: {}, log: [] };
+    const held = g => g.own + sum(Object.values(g.mates));
     const dealerOf = c => c?.playerNetId ?? c?.petOwnerNetId;
+    const hit = (target, h) => { h = { round: 0, unblocked: 0, blocked: 0, shares: [], assists: [], ...h }; hits.push(h); return last[target?.combatId] = h; };
+
+    // Ends a stretch of hits. Block still standing afterwards carries over with its owners.
+    function settle(id, standing) {
+      const g = guard[id];
+      if (!g) return;
+      if (g.log.some(e => !e.giver)) {
+        const s = savings(id, g.log);
+        P(id).block += s.block; P(id).prevented += s.debuffs;
+        for (const p in s.helped) P(p).prevented += s.helped[p];
+      }
+      const keep = held(g) ? Math.min(1, standing / held(g)) : 0;
+      g.own *= keep;
+      for (const p in g.mates) if (!(g.mates[p] *= keep)) delete g.mates[p];
+      g.log = [...(g.own ? [{ giver: id, amount: g.own }] : []), ...Object.entries(g.mates).map(([giver, amount]) => ({ giver, amount }))];
+    }
 
     for (const e of attempt.events) {
       const d = e.data, p = d?.payload ?? d, round = e.context.round ?? 0;
@@ -37,13 +91,11 @@
       switch (e.type) {
         case "CombatSetUp": case "CombatBegan": case "TurnStarted": case "TurnEnded": case "CreaturesChanged": case "CombatEnded":
           for (const q of d.players ?? []) P(q.netId);
-          for (const { creature: c } of d.creatures ?? []) {
-            if (!c.playerNetId) continue;
-            // Block that expired since the last look is no longer there to absorb anything.
-            const held = pool[c.playerNetId], total = held ? sum(Object.values(held)) : 0;
-            if (total > c.block) for (const g in held) held[g] *= c.block / total;
-          }
+          for (const { creature: c } of d.creatures ?? []) if (c.playerNetId && guard[c.playerNetId] && held(G(c.playerNetId)) > c.block + 0.5) settle(c.playerNetId, c.block);
           if (e.type === "TurnStarted" && round !== lastRound) { lastRound = round; totalTurns++; }
+          break;
+        case "BlockCleared":
+          settle(d.player.playerNetId, d.player.block);
           break;
         case "CardPlayed": {
           const card = d.card.id + (d.card.upgradeLevel ? "+" : "");
@@ -59,48 +111,88 @@
         case "BlockGainedEntry": {
           const to = p.receiver?.playerNetId;
           if (!to) break;
-          const giver = action?.player ?? to;
-          P(giver).blockGiven += p.amount;
+          const giver = action?.player ?? p.platingNetId ?? to, g = G(to);
+          if (giver === to) { P(to).blockGiven += p.amount; g.own += p.amount; }
+          else { P(giver).helpGiven += p.amount; g.mates[giver] = (g.mates[giver] ?? 0) + p.amount; }
+          g.log.push({ giver, amount: p.amount });
           if (action?.card) C(action.player, action.card).block += p.amount;
-          (pool[to] ||= {})[giver] = (pool[to][giver] ?? 0) + p.amount;
           break;
         }
         case "DamageReceivedEntry": {
           const r = p.result, to = r.receiver;
           if (to.playerNetId) {
+            const g = G(to.playerNetId), h = { blocked: r.blockedDamage, unblocked: r.unblockedDamage, unblockable: /Unblockable/.test(r.props), cuts: [] };
             P(to.playerNetId).hpLost += r.unblockedDamage;
-            const held = pool[to.playerNetId] ?? {}, total = sum(Object.values(held));
-            if (total > 0) for (const g in held) {
-              const used = Math.min(held[g], r.blockedDamage * held[g] / total);
-              P(g).blockUsed += used; held[g] -= used;
-            }
-          } else if (!to.petOwnerNetId) {
+            g.log.push(h); lastOn[to.playerNetId] = h;
+            const own = Math.min(g.own, r.blockedDamage), mates = sum(Object.values(g.mates));
+            g.own -= own;
+            if (mates) for (const q in g.mates) g.mates[q] *= Math.max(0, 1 - (r.blockedDamage - own) / mates);
+          } else if (to.petOwnerNetId) { const s = P(to.petOwnerNetId); s.block += r.unblockedDamage; s.blockGiven += r.unblockedDamage; }
+          else {
             const from = dealerOf(p.dealer) ?? p.card?.ownerNetId;
-            if (!from) break;
-            const s = P(from);
-            s.damage += r.totalDamage;
-            s.turns[round] = (s.turns[round] ?? 0) + r.totalDamage;
-            if (r.wasTargetKilled) s.kills++;
-            if (action?.card && action.player === from) {
-              C(from, action.card).damage += r.totalDamage;
-              const played = s.turnCards[round] ||= {};
-              played[action.card] = (played[action.card] ?? 0) + r.totalDamage;
-            }
+            hit(to, { round, blocked: r.blockedDamage, unblocked: r.unblockedDamage, killed: r.wasTargetKilled, card: action?.card && action.player === from ? action.card : null, shares: from ? [[from, r.totalDamage]] : [], guessed: !dealerOf(p.dealer) });
           }
+          break;
+        }
+        case "DoomKill":
+          // Doom finished the enemy, so hits it took after it was doomed changed nothing.
+          for (const h of hits) if (h.dying?.power === "DOOM_POWER" && h.dying.target.combatId === d.victim.combatId) h.wasted = true;
+          hit(d.victim, { round, unblocked: d.hpAtDeath, killed: true });
+          break;
+        case "DamageCredited": {
+          const h = last[d.target?.combatId];
+          if (!h) break;
+          if (h.guessed) { h.shares = []; h.guessed = false; h.card = null; }
+          h.shares.push([d.playerNetId, d.amount]);
+          break;
+        }
+        case "DyingEnemyHit": {
+          const h = last[d.target?.combatId];
+          if (!h) break;
+          h.dying = d;
+          // Poison kills before the enemy acts. Doom kills after, so a hit on a doomed attacker
+          // still counts if the enemy never lives to be killed by Doom.
+          if (d.power === "POISON_POWER" || !d.attacks) h.wasted = true;
           break;
         }
         case "PowerReceivedEntry":
           if (/^(VULNERABLE|WEAK)/.test(p.power) && p.amount > 0 && action?.card && !p.receiver?.playerNetId) C(action.player, action.card).debuffs += p.amount;
           break;
-        case "DamageAssist": {
-          const s = P(d.playerNetId);
-          if (d.effect === "damagePrevented") s.assistPrevented += d.amount;
-          else { s.assistDamage += d.amount; s.assistBy[d.power] = (s.assistBy[d.power] ?? 0) + d.amount; }
+        case "DamageAssist":
+          if (d.effect === "damagePrevented") cut(d.target, d.playerNetId, d.amount);
+          else last[d.target?.combatId]?.assists.push(d);
           break;
-        }
         case "StrengthMitigationCredited":
-          for (const q of d.shares) P(q.playerNetId).strengthPrevented += q.prevented;
+          for (const q of d.shares) cut(d.target, q.playerNetId, q.prevented);
           break;
+      }
+    }
+    function cut(target, player, amount) {
+      lastOn[dealerOf(target)]?.cuts.push({ player, amount });
+      P(player).helpGiven += amount;
+    }
+    for (const id in guard) settle(id, 0);
+
+    for (const h of hits) {
+      const add = (id, n) => { const s = P(id); s.damage += n; s.turns[h.round] = (s.turns[h.round] ?? 0) + n; };
+      if (h.killed && h.shares.length) P(h.shares[0][0]).kills++;
+      if (h.wasted) {
+        // The HP goes to whoever had already sealed it, by stacks.
+        const owners = h.dying.shares, stacks = sum(owners.map(o => o.stacks)), back = {};
+        if (stacks) for (const o of owners) add(o.playerNetId, back[o.playerNetId] = h.unblocked * o.stacks / stacks);
+        for (const [id, n] of h.shares) P(id).wastedDamage += Math.max(0, n - (back[id] ?? 0));
+        continue;
+      }
+      for (const [id, n] of h.shares) {
+        add(id, n);
+        if (!h.card) continue;
+        C(id, h.card).damage += n;
+        const played = P(id).turnCards[h.round] ||= {};
+        played[h.card] = (played[h.card] ?? 0) + n;
+      }
+      for (const a of h.assists) {
+        const s = P(a.playerNetId);
+        s.assists += a.amount; s.assistBy[a.power] = (s.assistBy[a.power] ?? 0) + a.amount;
       }
     }
     return { floor: attempt.context.floor, act: attempt.context.act, encounter: attempt.context.encounter, won: attempt.won, turns: totalTurns, players, cards: Object.values(cards) };
@@ -142,8 +234,6 @@
       const who = start.players.find(p => p.netId === id) ?? {};
       return {
         id, name: who.name ?? id, character: who.character, ...t,
-        blockEfficiency: t.blockGiven ? t.blockUsed / t.blockGiven : null,
-        perEnergy: t.energy ? (t.damage + t.blockGiven) / t.energy : null,
       };
     });
     const end = [...events].reverse().find(e => e.type === "RunEnded")?.data;
@@ -258,6 +348,6 @@
     };
   }
 
-  const api = { analyzeRun, parseHistory, historyFights, hpModel, hpHistory, cardValue, short };
+  const api = { analyzeRun, score, parseHistory, historyFights, hpModel, hpHistory, cardValue, short };
   if (typeof module !== "undefined") module.exports = api; else root.RunAnalysis = api;
 })(this);

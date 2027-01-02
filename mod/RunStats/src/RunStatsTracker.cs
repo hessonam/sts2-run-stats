@@ -58,6 +58,7 @@ public sealed class RunStatsTracker
             snapshot.ClearInProgress();
             StrengthMitigation.ClearPending();
             DamageAssists.Clear();
+            DyingEnemies.Clear();
             snapshot.InCombat = true;
             foreach (Player player in state.Players) RefreshIdentity(snapshot, player);
         });
@@ -114,7 +115,7 @@ public sealed class RunStatsTracker
         Update(snapshot =>
         {
             ApplyNewEntries(snapshot);
-            SourcelessDamage.CreditDoomKill(snapshot, victim, hpAtDeath, (netId, amount) => InProgressFor(snapshot, netId).Damage += amount);
+            SourcelessDamage.CreditDoomKill(snapshot, victim, hpAtDeath, CreditTo(snapshot, victim));
         });
     }
 
@@ -200,6 +201,7 @@ public sealed class RunStatsTracker
                         StrengthMitigation.CreditPending(damage.Dealer, damage.Receiver, (netId, amount) => InProgressFor(snapshot, netId).DamagePrevented += amount);
                     return;
                 }
+                DyingEnemies.OnDamage(snapshot, damage);
                 int dealt = damage.Result.TotalDamage;
                 if (dealt <= 0) return;
                 Player? owner = OwnerOf(damage.Dealer);
@@ -209,7 +211,7 @@ public sealed class RunStatsTracker
                 }
                 else if (damage.Dealer == null)
                 {
-                    SourcelessDamage.Credit(snapshot, damage.Receiver, dealt, damage.Result.WasTargetKilled, (netId, amount) => InProgressFor(snapshot, netId).Damage += amount);
+                    SourcelessDamage.Credit(snapshot, damage.Receiver, dealt, damage.Result.WasTargetKilled, CreditTo(snapshot, damage.Receiver));
                 }
                 return;
             }
@@ -228,10 +230,10 @@ public sealed class RunStatsTracker
             }
             case PowerReceivedEntry power:
             {
+                DamageAssists.OnPowerChanged(power);
                 if (IsFriendly(power.Power.Owner)) return;
                 SourcelessDamage.OnPowerChanged(snapshot, power);
                 StrengthMitigation.OnPowerChanged(snapshot, power);
-                DamageAssists.OnPowerChanged(power);
                 Player? owner = OwnerOf(power.Applier);
                 if (owner == null || power.Amount <= 0) return;
                 long stacks = (long)power.Amount;
@@ -246,9 +248,16 @@ public sealed class RunStatsTracker
         }
     }
 
+    // The game names no dealer for this damage, so the log needs the player it was credited to.
+    private static Action<ulong, long> CreditTo(RunStatsSnapshot snapshot, Creature target) => (netId, amount) =>
+    {
+        InProgressFor(snapshot, netId).Damage += amount;
+        ModEntry.Recorder?.RecordHook("DamageCredited", () => new { playerNetId = netId.ToString(), amount, target = CombatEventData.Creature(target) });
+    };
+
     private static bool IsFriendly(Creature creature) => creature.IsPlayer || creature.IsPet;
 
-    private static Player? PlatingApplier(Creature receiver, int amount)
+    internal static Player? PlatingApplier(Creature receiver, int amount)
     {
         PlatingPower? plating = receiver.GetPower<PlatingPower>();
         if (plating == null || plating.Amount != amount) return null;

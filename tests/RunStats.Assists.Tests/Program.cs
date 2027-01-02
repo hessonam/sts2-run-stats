@@ -116,6 +116,33 @@ Hit("Bo's Weak", "Bo WEAK 5", 15, () => Give<WeakPower>(mob, 1, bo), enemy, dama
 Hit("Cy's Debilitate doubles Bo's Weak", "Bo WEAK 5, Cy DEBILITATE 5", 10, () => { Give<WeakPower>(mob, 1, bo); Give<DebilitatePower>(mob, 1, cy); }, enemy, damage: 20);
 Hit("Weak of no player", "", 15, () => Give<WeakPower>(mob, 1, null), enemy, damage: 20);
 
+void Check(string name, string expected, string got)
+{
+    if (expected != got) failures++;
+    Console.WriteLine($"{(expected == got ? "ok  " : "FAIL")} {name}{(expected == got ? "" : $": expected {expected}, got {got}")}");
+}
+
+// Powers on players must reach the ledger through the tracker, as they do in the game.
+DamageAssists.Clear();
+ann = NewCreature(1); bo = NewCreature(2);
+var given = Blank<StrengthPower>();
+Set(given, "Id", ModelDb.GetId<StrengthPower>()); Set(given, "IsMutable", true); Set(given, "_owner", ann);
+var received = Blank<MegaCrit.Sts2.Core.Combat.History.Entries.PowerReceivedEntry>();
+Set(received, "Power", given); Set(received, "Amount", 4m); Set(received, "Applier", bo); Set(received, "Actor", ann);
+typeof(RunStatsTracker).GetMethod("Record", Any)!.Invoke(null, [new RunStatsSnapshot(), received]);
+Check("the tracker notes Strength given to a teammate", "2:4", string.Join(",", ledger.Shares(ann.CombatId!.Value, given.Id.Entry, 4).Select(s => $"{s.Key}:{s.Value}")));
+
+string Killer(int hp, int poison, int doom) => new DyingEnemies.State(hp, poison, doom, true).Killer ?? "none";
+Check("Poison due for all its HP", "POISON_POWER", Killer(20, 20, 0));
+Check("Poison one short", "none", Killer(21, 20, 0));
+Check("Doom at its HP", "DOOM_POWER", Killer(20, 0, 20));
+Check("Doom after this turn's Poison", "DOOM_POWER", Killer(20, 5, 15));
+Check("neither", "none", Killer(20, 4, 15));
+string Accelerant((ulong, long)[] paid, (ulong, int)[] holders) => string.Join(",", DyingEnemies.AccelerantCredits(paid, holders).Select(c => $"{c.netId}:{c.amount}"));
+Check("Bo's Accelerant on Ann's Poison", "2:6", Accelerant([(1, 6)], [(2, 1)]));
+Check("her own Accelerant", "", Accelerant([(1, 6)], [(1, 1)]));
+Check("Accelerants from both on Ann's Poison", "2:2", Accelerant([(1, 6)], [(1, 2), (2, 1)]));
+
 Console.WriteLine(failures == 0 ? "All passed" : $"{failures} failed");
 return failures == 0 ? 0 : 1;
 

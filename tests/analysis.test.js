@@ -1,6 +1,6 @@
 // node --test tests/analysis.test.js
 const test = require("node:test"), assert = require("node:assert/strict");
-const { analyzeRun, parseHistory, cardValue, hpHistory } = require("../mod/RunStats/analysis.js");
+const { analyzeRun, score, parseHistory, cardValue, hpHistory } = require("../mod/RunStats/analysis.js");
 
 const pc = (id, hp, block = 0) => ({ playerNetId: id, hp, maxHp: 100, block, modelId: "X" });
 const mob = (hp = 50) => ({ modelId: "MOB", hp, maxHp: 50, block: 0 });
@@ -32,7 +32,7 @@ test("a won fight, with an abandoned attempt before it", () => {
   l.hurt("1", 90, 8, 0);
   l.ev("DamageAssist", { power: "VULNERABLE_POWER", effect: "damageAdded", playerNetId: "2", amount: 6, dealer: pc("1", 90) });
   l.ev("DamageAssist", { power: "KNOCKDOWN_POWER", effect: "damageAdded", playerNetId: "2", amount: 4, dealer: pc("1", 90) });
-  l.ev("DamageAssist", { power: "WEAK_POWER", effect: "damagePrevented", playerNetId: "2", amount: 3, dealer: mob() });
+  l.ev("DamageAssist", { power: "WEAK_POWER", effect: "damagePrevented", playerNetId: "2", amount: 3, dealer: mob(), target: pc("1", 90) });
   l.round(2);
   l.ev("TurnStarted", state(pc("1", 90, 0), pc("2", 90)));
   l.hurt("1", 25, 0, 65);
@@ -45,12 +45,12 @@ test("a won fight, with an abandoned attempt before it", () => {
   assert.equal(ann.energy, 1, "a repeated play is paid for once");
   assert.equal(ann.hpLost, 65);
   assert.equal(ann.blockGiven, 4, "unlinked block belongs to its receiver");
-  assert.equal(bo.blockGiven, 12, "block on an ally belongs to the giver");
-  assert.equal(ann.blockEfficiency, 2 / 4);
-  assert.equal(bo.blockEfficiency, 6 / 12);
-  assert.equal(bo.assistDamage, 10);
+  assert.equal(ann.block, 4, "her own block counts first");
+  assert.equal(bo.helpGiven, 15, "block on an ally belongs to the giver");
+  assert.equal(bo.prevented, 7, "an 11 damage hit, 4 of it on her own block");
+  assert.equal(bo.assists, 10);
+  assert.equal(score(bo), 30 + 10 + 7);
   assert.deepEqual(bo.assistBy, { VULNERABLE_POWER: 6, KNOCKDOWN_POWER: 4 });
-  assert.equal(bo.assistPrevented, 3);
   assert.equal(bo.kills, 1);
   assert.deepEqual(r.cards.find(c => c.card === "STRIKE"), { playerNetId: "1", card: "STRIKE", plays: 2, energy: 1, damage: 20, block: 0, debuffs: 0 });
   assert.deepEqual(ann.best, { damage: 20, floor: 1, round: 1, cards: { STRIKE: 20 } });
@@ -72,6 +72,80 @@ function runs(n, effect) {
       { player_id: 2, damage_taken: 4 + Math.floor(rnd() * 3) }] }]] };
   });
 }
+
+// One enemy turn against Ann (1), with help from Bo (2) and Cy (3). Returns everyone's figures.
+function turn(steps) {
+  const l = log();
+  l.attempt("a"); l.ev("TurnStarted", state(pc("1", 90), pc("2", 90)));
+  l.card("bo", "2", "RALLY", 2); l.card("cy", "3", "RALLY", 2);
+  steps(l); l.ev("CombatWon", {});
+  const r = analyzeRun(l.out);
+  return id => r.players.find(p => p.id === id);
+}
+const weak = (l, who, amount) => l.ev("DamageAssist", { power: "WEAK_POWER", effect: "damagePrevented", playerNetId: who, amount, dealer: mob(), target: pc("1", 90) });
+
+test("block and debuffs count only for the HP they saved", () => {
+  let p = turn(l => { l.block("1", 30); l.block("1", 12, "bo"); l.hurt("1", 90, 25, 0); });
+  assert.deepEqual([p("1").block, p("2").prevented], [25, 0], "she had it covered");
+  for (const first of [true, false]) {
+    p = turn(l => { if (first) l.block("1", 12, "bo"); l.block("1", 20); if (!first) l.block("1", 12, "bo"); l.hurt("1", 90, 25, 0); });
+    assert.deepEqual([p("1").block, p("2").prevented], [20, 5], "whoever blocked first");
+  }
+  p = turn(l => { l.block("1", 12, "bo"); l.hurt("1", 77, 12, 13); });
+  assert.deepEqual([p("2").prevented, p("1").hpLost], [12, 13]);
+  p = turn(l => { l.block("1", 30); l.hurt("1", 90, 15, 0); weak(l, "2", 5); });
+  assert.equal(p("2").prevented, 0, "Weak on a hit she fully blocked anyway");
+  p = turn(l => { l.block("1", 20); l.hurt("1", 90, 15, 0); weak(l, "2", 5); l.hurt("1", 80, 5, 10); });
+  assert.equal(p("2").prevented, 5, "Weak on the first hit kept block for the second");
+  p = turn(l => { l.block("1", 12, "bo"); l.block("1", 12, "cy"); l.hurt("1", 90, 10, 0); });
+  assert.deepEqual([p("2").prevented, p("3").prevented], [5, 5], "either alone was enough");
+  p = turn(l => { l.hurt("1", 85, 0, 5); weak(l, "1", 2); });
+  assert.equal(p("1").prevented, 2, "her own Weak");
+});
+
+test("block that expired protects from nothing", () => {
+  const p = turn(l => {
+    l.block("1", 12, "bo"); l.ev("BlockCleared", { player: pc("1", 90, 0) });
+    l.block("1", 6); l.round(2); l.ev("TurnStarted", state(pc("1", 90, 6), pc("2", 90)));
+    l.hurt("1", 86, 6, 4);
+  });
+  assert.deepEqual([p("1").block, p("2").prevented], [6, 0]);
+});
+
+test("unblockable damage goes through block", () => {
+  const p = turn(l => { l.block("1", 12, "bo"); l.hurt("1", 80, 0, 10); l.out.at(-1).data.payload.result.props = "Unblockable, Unpowered"; });
+  assert.equal(p("2").prevented, 0);
+});
+
+test("hits on an enemy Poison or Doom has already killed", () => {
+  const enemy = { ...mob(), combatId: 9 };
+  const hit = (l, from, n) => { l.hit(from, n); l.out.at(-1).data.payload.result.receiver = enemy; };
+  const dying = (l, power, attacks) => l.ev("DyingEnemyHit", { target: enemy, power, attacks, shares: [{ playerNetId: "2", stacks: 30 }, { playerNetId: "3", stacks: 10 }] });
+  const help = (l, who, amount, power = "VULNERABLE_POWER") => l.ev("DamageAssist", { power, effect: "damageAdded", playerNetId: who, amount, target: enemy });
+  const doomKill = (l, hp) => { l.ev("DoomKill", { victim: enemy, hpAtDeath: hp }); l.ev("DamageCredited", { playerNetId: "2", amount: hp, target: enemy }); };
+  const damage = p => ["1", "2", "3"].map(id => p(id).damage);
+
+  let p = turn(l => { hit(l, "1", 8); hit(l, "1", 20); help(l, "3", 5); dying(l, "POISON_POWER", true); });
+  assert.deepEqual(damage(p), [8, 15, 5], "the HP goes to the Poison, by stacks");
+  assert.equal(p("1").wastedDamage, 20);
+  assert.equal(p("3").assists, 0, "help on a hit that changed nothing");
+
+  p = turn(l => { hit(l, "1", 20); dying(l, "DOOM_POWER", false); doomKill(l, 3); });
+  assert.deepEqual(damage(p), [0, 18, 5]);
+  p = turn(l => { hit(l, "1", 20); dying(l, "DOOM_POWER", true); doomKill(l, 3); });
+  assert.deepEqual(damage(p), [0, 18, 5], "the enemy attacked and Doom killed it anyway");
+  p = turn(l => { hit(l, "1", 20); help(l, "3", 5); dying(l, "DOOM_POWER", true); });
+  assert.deepEqual([...damage(p), p("3").assists], [20, 0, 0, 5], "killed before it could attack");
+});
+
+test("Poison belongs to its owners, and Accelerant's extra tick is an assist", () => {
+  const p = turn(l => {
+    const tick = n => { l.ev("DamageReceivedEntry", { payload: { dealer: null, result: { receiver: { ...mob(), combatId: 9 }, totalDamage: n, blockedDamage: 0, unblockedDamage: n } } }); l.ev("DamageCredited", { playerNetId: "2", amount: n, target: { combatId: 9 } }); };
+    tick(7); tick(6);
+    l.ev("DamageAssist", { power: "ACCELERANT_POWER", effect: "damageAdded", playerNetId: "3", amount: 6, target: { combatId: 9 } });
+  });
+  assert.deepEqual([p("2").damage, p("3").assists], [13, 6]);
+});
 
 test("no card ranking when cards make no difference, one when a card does", () => {
   const strong = cardValue(runs(300, 0.35));

@@ -60,7 +60,12 @@ public static class SourcelessDamage
         if (demise != null && StackAttribution.MatchesStacks(demise.Amount, dealt, killed) && TryPayFromLedger(snapshot, demise, dealt, credit)) return;
 
         PoisonPower? poison = receiver.GetPower<PoisonPower>();
-        if (poison != null && TryPayFromLedger(snapshot, poison, dealt, credit)) return;
+        var paid = new List<(ulong, long)>();
+        if (poison != null && TryPayFromLedger(snapshot, poison, dealt, (netId, amount) => { paid.Add((netId, amount)); credit(netId, amount); }))
+        {
+            DamageAssists.Guard(() => DyingEnemies.OnPoisonTick(receiver, paid));
+            return;
+        }
 
         // Haunt: the buff is on the player, triggered by their own Soul play.
         IReadOnlyList<Player> players = receiver.CombatState?.Players ?? Array.Empty<Player>();
@@ -87,6 +92,10 @@ public static class SourcelessDamage
         StackAttribution.SplitProportionally(owned.Select(kv => (ulong.Parse(kv.Key), kv.Value)), hpAtDeath, credit);
         snapshot.StackLedger.Remove(LedgerKey(doom));
     }
+
+    /// <summary>Each player's stacks of Poison or Doom on an enemy.</summary>
+    public static IEnumerable<(ulong netId, long stacks)> Owners(RunStatsSnapshot snapshot, Creature enemy, string power) =>
+        snapshot.StackLedger.TryGetValue($"{enemy.CombatId?.ToString() ?? enemy.Name}|{power}", out var owned) ? owned.Select(o => (ulong.Parse(o.Key), o.Value)) : [];
 
     private static bool TryPayFromLedger(RunStatsSnapshot snapshot, PowerModel power, int dealt, Action<ulong, long> credit) =>
         snapshot.StackLedger.TryGetValue(LedgerKey(power), out var owned) && StackAttribution.PayFromLedger(owned, dealt, credit);

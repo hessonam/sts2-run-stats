@@ -127,12 +127,24 @@ charts read.
 
 `http://localhost:8765/analysis` reads the latest run's event log. Each player has:
 
-- *Damage* and *Block*.
+- *Damage*: what their hits, Poison, Doom and other effects took off enemies. A hit on an enemy
+  that was already going to die counts as 0, and the HP goes to whoever sealed it:
+  - Poison ticks before the enemy acts, so nothing counts once the next ticks (Accelerant
+    included) cover its HP.
+  - Doom kills after the enemy acts. If the enemy is not about to attack, nothing counts once it
+    is doomed. If it is, hits still count as long as it dies before Doom gets to it.
 - *Assists*: how much of teammates' damage came from this player's help. That is
   multipliers such as Vulnerable, Debilitate, Knockdown and Flanking, flat bonuses such as
-  Strength or Vigor they gave, Leadership and One For All, and whole extra plays from Tag Team.
-  It is already part of the teammates' own damage, so the two columns should not be added up.
-- *Damage prevented*: enemy damage stopped by this player's Weak or Strength loss, whoever was hit.
+  Strength or Vigor they gave, Leadership and One For All, whole extra plays from Tag Team, and
+  the extra Poison ticks from Accelerant. It is also part of the teammates' own damage.
+- *Damage prevented*: HP that block, Weak and Strength loss from this player saved. A player's own
+  block counts first and their own debuffs second, whatever the order of play, so block on a
+  teammate who was already covered counts as 0. When helpers overlap they share what was saved.
+  Each enemy turn is judged as a whole, as Weak on one hit can save block for the next.
+- *Block*: damage their own block (and Osty) absorbed. Unused block does not count.
+- *Score*: the sum of the four, each counting one for one for now (`WEIGHTS` in `analysis.js`).
+
+What made no difference is listed when a player is opened. The live page still shows plain totals.
 
 Open a player for their turns, top cards and energy use, or pick a floor to see one fight.
 
@@ -238,6 +250,11 @@ Since mod version `0.4.0` the log also covers the run around the fights:
   is recomputed without all of that help. When several kinds of help land on one hit, the
   difference is shared by how much each raised it, so the parts never exceed what was added.
   Energy, cards drawn and block given to teammates are not turned into damage.
+- `DyingEnemyHit` follows a hit on an enemy that Poison or Doom was already going to kill, with
+  whose stacks they were and whether the enemy was about to attack.
+- `DamageCredited` is the player credited with damage the game records without a dealer, such as
+  Poison or a Doom kill.
+- `BlockCleared` is a player's block after it expired at the start of their turn.
 
 This is an observation log, not a complete game replay. Paths not taken on the map, power removals
 and every internal state mutation are not recorded. Hook observations such as healing and Doom

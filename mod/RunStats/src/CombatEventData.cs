@@ -16,7 +16,7 @@ public sealed class CombatEventData
     public object History(CombatHistoryEntry entry) => entry switch
     {
         ArrowShotEntry e => new { player = Creature(e.Actor) },
-        BlockGainedEntry e => new { receiver = Creature(e.Receiver), e.Amount, props = e.Props.ToString() },
+        BlockGainedEntry e => new { receiver = Creature(e.Receiver), e.Amount, props = e.Props.ToString(), platingNetId = e.CardPlay == null ? RunStatsTracker.PlatingApplier(e.Receiver, e.Amount)?.NetId.ToString() : null },
         CardAfflictedEntry e => new { card = Card(e.Card), affliction = e.Affliction.Id.Entry },
         CardDiscardedEntry e => new { card = Card(e.Card) },
         CardExhaustedEntry e => new { card = Card(e.Card) },
