@@ -22,10 +22,10 @@
     return [...best.values()].sort((a, b) => a.order - b.order);
   }
 
-  const blank = () => ({ damage: 0, assists: 0, prevented: 0, block: 0, wastedDamage: 0, helpGiven: 0, blockGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
+  const blank = () => ({ damage: 0, assists: 0, prevented: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
 
   // Every part of the score counts one for one for now.
-  const WEIGHTS = { damage: 1, assists: 1, prevented: 1, block: 1 };
+  const WEIGHTS = { damage: 1, assists: 1, prevented: 1 };
   const score = s => sum(Object.keys(WEIGHTS).map(k => WEIGHTS[k] * s[k]));
 
   // HP a player would have lost to these hits with only some of the block and debuffs in play.
@@ -40,11 +40,10 @@
     return lost;
   }
 
-  // Who saved this player how much HP between two block resets. Their own block counts first, then
-  // their own debuffs, then teammates' help. Helpers who overlap get the average of what each
-  // would have added over every order they could have come in.
+  // How much HP each teammate saved this player between two block resets, on top of the player's
+  // own block and debuffs. Helpers who overlap get the average of what each would have added over
+  // every order they could have come in.
   function savings(me, log) {
-    const none = lossWith(log, () => false, () => false), own = lossWith(log, p => p === me, () => false);
     const mates = [...new Set(log.flatMap(e => e.giver ?? e.cuts.map(c => c.player)))].filter(p => p !== me), n = mates.length;
     const fact = k => k < 2 ? 1 : k * fact(k - 1), lost = [];
     for (let set = 0; set < 1 << n; set++) { const on = p => p === me || !!(set >> mates.indexOf(p) & 1); lost[set] = lossWith(log, on, on); }
@@ -57,7 +56,7 @@
         helped[p] += fact(size) * fact(n - size - 1) / fact(n) * (lost[set] - lost[set | 1 << i]);
       }
     });
-    return { block: none - own, debuffs: own - lost[0], helped };
+    return helped;
   }
 
   function analyzeFight(attempt) {
@@ -75,9 +74,8 @@
       const g = guard[id];
       if (!g) return;
       if (g.log.some(e => !e.giver)) {
-        const s = savings(id, g.log);
-        P(id).block += s.block; P(id).prevented += s.debuffs;
-        for (const p in s.helped) P(p).prevented += s.helped[p];
+        const helped = savings(id, g.log);
+        for (const p in helped) P(p).prevented += helped[p];
       }
       const keep = held(g) ? Math.min(1, standing / held(g)) : 0;
       g.own *= keep;
@@ -112,10 +110,12 @@
           const to = p.receiver?.playerNetId;
           if (!to) break;
           const giver = action?.player ?? p.platingNetId ?? to, g = G(to);
-          if (giver === to) { P(to).blockGiven += p.amount; g.own += p.amount; }
-          else { P(giver).helpGiven += p.amount; g.mates[giver] = (g.mates[giver] ?? 0) + p.amount; }
+          if (giver === to) g.own += p.amount;
+          else {
+            P(giver).helpGiven += p.amount; g.mates[giver] = (g.mates[giver] ?? 0) + p.amount;
+            if (action?.card) C(action.player, action.card).block += p.amount;
+          }
           g.log.push({ giver, amount: p.amount });
-          if (action?.card) C(action.player, action.card).block += p.amount;
           break;
         }
         case "DamageReceivedEntry": {
@@ -127,8 +127,7 @@
             const own = Math.min(g.own, r.blockedDamage), mates = sum(Object.values(g.mates));
             g.own -= own;
             if (mates) for (const q in g.mates) g.mates[q] *= Math.max(0, 1 - (r.blockedDamage - own) / mates);
-          } else if (to.petOwnerNetId) { const s = P(to.petOwnerNetId); s.block += r.unblockedDamage; s.blockGiven += r.unblockedDamage; }
-          else {
+          } else if (!to.petOwnerNetId) {
             const from = dealerOf(p.dealer) ?? p.card?.ownerNetId;
             hit(to, { round, blocked: r.blockedDamage, unblocked: r.unblockedDamage, killed: r.wasTargetKilled, card: action?.card && action.player === from ? action.card : null, shares: from ? [[from, r.totalDamage]] : [], guessed: !dealerOf(p.dealer) });
           }
@@ -169,7 +168,7 @@
     }
     function cut(target, player, amount) {
       lastOn[dealerOf(target)]?.cuts.push({ player, amount });
-      P(player).helpGiven += amount;
+      if (player !== dealerOf(target)) P(player).helpGiven += amount;
     }
     for (const id in guard) settle(id, 0);
 

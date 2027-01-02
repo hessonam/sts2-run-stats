@@ -136,13 +136,14 @@ charts read.
 - *Assists*: how much of teammates' damage came from this player's help. That is
   multipliers such as Vulnerable, Debilitate, Knockdown and Flanking, flat bonuses such as
   Strength or Vigor they gave, Leadership and One For All, whole extra plays from Tag Team, and
-  the extra Poison ticks from Accelerant. It is also part of the teammates' own damage.
-- *Damage prevented*: HP that block, Weak and Strength loss from this player saved. A player's own
-  block counts first and their own debuffs second, whatever the order of play, so block on a
-  teammate who was already covered counts as 0. When helpers overlap they share what was saved.
-  Each enemy turn is judged as a whole, as Weak on one hit can save block for the next.
-- *Block*: damage their own block (and Osty) absorbed. Unused block does not count.
-- *Score*: the sum of the four, each counting one for one for now (`WEIGHTS` in `analysis.js`).
+  the extra Poison ticks from Accelerant. It is also part of the teammates' own damage. When several
+  players stack Vulnerable or Weak, the oldest stacks are the ones at work and later ones extend it.
+- *Damage prevented*: HP that block, Weak and Strength loss from this player saved teammates.
+  A teammate's own block and debuffs count first, whatever the order of play, so help for someone
+  already covered counts as 0. When helpers overlap they share what was saved. Each enemy turn is
+  judged as a whole, as Weak on one hit can save block for the next. Protecting yourself is not
+  counted.
+- *Score*: the sum of the three, each counting one for one for now (`WEIGHTS` in `analysis.js`).
 
 What made no difference is listed when a player is opened. The live page still shows plain totals.
 

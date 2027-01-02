@@ -44,8 +44,7 @@ test("a won fight, with an abandoned attempt before it", () => {
   assert.equal(ann.damage, 20, "the abandoned attempt does not count");
   assert.equal(ann.energy, 1, "a repeated play is paid for once");
   assert.equal(ann.hpLost, 65);
-  assert.equal(ann.blockGiven, 4, "unlinked block belongs to its receiver");
-  assert.equal(ann.block, 4, "her own block counts first");
+  assert.equal(ann.prevented, 0, "protecting herself is not scored");
   assert.equal(bo.helpGiven, 15, "block on an ally belongs to the giver");
   assert.equal(bo.prevented, 7, "an 11 damage hit, 4 of it on her own block");
   assert.equal(bo.assists, 10);
@@ -86,10 +85,10 @@ const weak = (l, who, amount) => l.ev("DamageAssist", { power: "WEAK_POWER", eff
 
 test("block and debuffs count only for the HP they saved", () => {
   let p = turn(l => { l.block("1", 30); l.block("1", 12, "bo"); l.hurt("1", 90, 25, 0); });
-  assert.deepEqual([p("1").block, p("2").prevented], [25, 0], "she had it covered");
+  assert.equal(p("2").prevented, 0, "she had it covered");
   for (const first of [true, false]) {
     p = turn(l => { if (first) l.block("1", 12, "bo"); l.block("1", 20); if (!first) l.block("1", 12, "bo"); l.hurt("1", 90, 25, 0); });
-    assert.deepEqual([p("1").block, p("2").prevented], [20, 5], "whoever blocked first");
+    assert.equal(p("2").prevented, 5, "whoever blocked first");
   }
   p = turn(l => { l.block("1", 12, "bo"); l.hurt("1", 77, 12, 13); });
   assert.deepEqual([p("2").prevented, p("1").hpLost], [12, 13]);
@@ -100,7 +99,7 @@ test("block and debuffs count only for the HP they saved", () => {
   p = turn(l => { l.block("1", 12, "bo"); l.block("1", 12, "cy"); l.hurt("1", 90, 10, 0); });
   assert.deepEqual([p("2").prevented, p("3").prevented], [5, 5], "either alone was enough");
   p = turn(l => { l.hurt("1", 85, 0, 5); weak(l, "1", 2); });
-  assert.equal(p("1").prevented, 2, "her own Weak");
+  assert.deepEqual([p("1").prevented, p("1").helpGiven], [0, 0], "her own Weak on a hit on her");
 });
 
 test("block that expired protects from nothing", () => {
@@ -109,7 +108,7 @@ test("block that expired protects from nothing", () => {
     l.block("1", 6); l.round(2); l.ev("TurnStarted", state(pc("1", 90, 6), pc("2", 90)));
     l.hurt("1", 86, 6, 4);
   });
-  assert.deepEqual([p("1").block, p("2").prevented], [6, 0]);
+  assert.equal(p("2").prevented, 0);
 });
 
 test("unblockable damage goes through block", () => {
