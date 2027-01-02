@@ -79,7 +79,7 @@ function identify() {
 const score = p => A.score(Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === "number" ? Math.round(v) : v])));
 const tex = n => fmt(n).replace(/,/g, "{,}");
 function formula(p) {
-  const terms = [["+", p.damage, "damage"], ["-", p.assisted, "assisted by\\\\teammates"], ["+", p.assists, "assist\\\\damage"], ["+", p.prevented, "damage\\\\prevented", "1.25 \\times "], ["+", p.energyAssists, "energy\\\\you gave"], ["-", p.energyAssisted, "teammates'\\\\energy"]].filter(([, n], i) => !i || Math.round(n));
+  const terms = [["+", p.damage, "damage"], ["-", p.assisted, "assisted by\\\\teammates"], ["+", p.assists, "assist\\\\damage"], ["+", p.prevented, "HP saved", "1.25 \\times "], ["+", p.energyAssists, "energy\\\\you gave"], ["-", p.energyAssisted, "teammates'\\\\energy"]].filter(([, n], i) => !i || Math.round(n));
   if (terms.length < 2) return "";
   const lines = t => `\\substack{${t.split("\\\\").map(l => `\\textcolor{#9a8f88}{\\vphantom{(}\\text{${l}}}`).join("\\\\")}}`;
   return `<div class="formula">${katex.renderToString(terms.map(([sign, n, label, times = ""], i) => `${i ? sign : ""} {\\underbrace{${times}${tex(n)}\\vphantom{,}}_{${lines(label)}}}`).join(" ") + ` = ${tex(score(p))}`, { throwOnError: false })}</div>`;
@@ -102,7 +102,7 @@ function strip(chosen) {
 
 function table(players, f) {
   const P = [...players].sort((a, b) => score(b) - score(a)), most = k => Math.max(...P.map(k));
-  const cols = [["Damage", p => p.damage], ["Assist damage", p => p.assists], ["Damage prevented", p => p.prevented], ["Score", score]].filter(([l]) => !solo() || l === "Damage");
+  const cols = [["Damage", p => p.damage], ["Assist damage", p => p.assists], ["HP saved", p => p.prevented], ["Score", score]].filter(([l]) => !solo() || l === "Damage");
   const one = solo() ? " solo" : "";
   return `<div class="row head${one}"><span></span>${cols.map(([l]) => `<span class="n">${l}</span>`).join("")}${solo() ? "" : "<span></span>"}</div>${P.map(p => {
     const on = solo() || open === p.id, cells = cols.map(([, k]) => `<span class="n ${!solo() && k(p) && k(p) === most(k) ? "top" : ""}">${fmt(k(p))}</span>`).join(""), name = `<span class="name">${swatch(p.id)}${who(p.id)}</span>`;
@@ -113,7 +113,7 @@ function table(players, f) {
 function detail(p, f) {
   const turns = f ? Array.from({ length: f.turns }, (_, i) => p.turns[i + 1] || 0) : p.turnDamage, max = Math.max(...turns);
   const unused = [[p.wastedDamage, "damage to enemies already dying"], [p.helpGiven - p.prevented, "damage prevention"]].filter(([n]) => n >= 0.5).map(([n, what]) => `${fmt(n)} ${what}`).join(", ");
-  const use = [p.energy > p.matesEnergy && `${one(score(p) / (p.energy - p.matesEnergy))} ${solo() ? "damage" : "score"} per energy`, `${fmt(p.hpLost)} HP lost`].filter(Boolean).join(", ");
+  const use = [p.energy > p.matesEnergy && `${one(score(p) / (p.energy - p.matesEnergy))} ${solo() ? "damage" : "score"} per energy`, `${fmt(p.hpLost)} HP lost`, p.mended && `${fmt(p.mended)} HP mended`].filter(Boolean).join(", ");
   const cards = (f ? f.cards : run.cards).filter(c => c.playerNetId === p.id && c.damage + c.block).sort((a, b) => b.damage + b.block - a.damage - a.block).slice(0, 5);
   const cols = [["Damage", "damage"], ["Team block", "block"]].filter(([, k]) => cards.some(c => c[k]));
   const helped = Object.entries(p.assistBy).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(pretty(k.replace(/_POWER$/, "")))} ${fmt(n)}`).join(", ");

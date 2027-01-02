@@ -76,7 +76,7 @@ public sealed class CombatEventRecorder
         });
         DoomKillPatch.DoomKilled += (victim, hp) => RecordHook("DoomKill", () => new { victim = CombatEventData.Creature(victim), hpAtDeath = hp });
         PetHealPatch.PetHealed += (pet, healed) => RecordHook("PetHeal", () => new { pet = CombatEventData.Creature(pet), amount = healed, phase = "beforeHeal" });
-        PlayerHealPatch.PlayerHealed += (player, healed) => RecordHook("PlayerHeal", () => new { player = CombatEventData.Creature(player), amount = healed, phase = "beforeHeal" });
+        PlayerHealPatch.PlayerHealed += (player, healed, healer) => RecordHook("PlayerHeal", () => new { player = CombatEventData.Creature(player), healerNetId = healer == 0 ? null : healer.ToString(), amount = healed, phase = "beforeHeal" });
         RunManager.Instance.RoomExited += () => Guard(WriteFloor);
         RunEndPatch.RunEnded += (run, victory, abandoned) => Guard(() =>
         {

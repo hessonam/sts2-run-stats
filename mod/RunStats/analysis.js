@@ -22,7 +22,7 @@
     return [...best.values()].sort((a, b) => a.order - b.order);
   }
 
-  const blank = () => ({ damage: 0, assisted: 0, assists: 0, prevented: 0, energyAssists: 0, energyAssisted: 0, matesEnergy: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
+  const blank = () => ({ damage: 0, assisted: 0, assists: 0, prevented: 0, energyAssists: 0, energyAssisted: 0, matesEnergy: 0, mended: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
 
   // Damage a teammate's help added scores for the teammate alone, so no hit counts twice. The
   // game's own cards price a point of block at about 1.25 damage.
@@ -260,6 +260,22 @@
     return { floor: attempt.context.floor, act: attempt.context.act, encounter: attempt.context.encounter, won: attempt.won, turns: totalTurns, players, cards: Object.values(cards) };
   }
 
+  // HP given to teammates with Mend. A rest site played again after a reload counts once, as it
+  // ended: by the last session's log, and by the game's own record of the floor once it is left.
+  function mends(events) {
+    const floors = new Map();
+    for (const e of events) {
+      const f = floors.get(e.context.floor) ?? floors.set(e.context.floor, { heals: [], record: null }).get(e.context.floor);
+      if (e.type === "FloorRecord") f.record = e.data;
+      if (e.type === "PlayerHeal" && e.data.healerNetId && e.data.healerNetId !== e.data.player.playerNetId) f.heals.push({ id: e.data.healerNetId, amount: e.data.amount, session: e.sessionId });
+    }
+    return [...floors.values()].flatMap(({ heals, record }) => {
+      // Steam IDs in the record are numbers, rounded when read, so both sides are compared that way.
+      const chose = id => !record || record.player_stats.some(s => Number(s.player_id) === Number(id) && s.rest_site_choices?.includes("MEND"));
+      return heals.filter(h => h.session === heals.at(-1).session && chose(h.id));
+    });
+  }
+
   const kindOf = encounter => /_BOSS$/.test(encounter) ? "boss" : /_ELITE$/.test(encounter) ? "elite" : "monster";
 
   // history is optional: with it each fight also gets the HP this party would usually lose there.
@@ -291,6 +307,10 @@
         const t = cards[c.playerNetId + "|" + c.card] ||= { playerNetId: c.playerNetId, card: c.card, plays: 0, energy: 0, damage: 0, block: 0, debuffs: 0 };
         for (const k of ["plays", "energy", "damage", "block", "debuffs"]) t[k] += c[k];
       }
+    }
+    for (const { id, amount } of mends(events)) {
+      const t = total[id];
+      if (t) for (const k of ["mended", "prevented", "helpGiven"]) t[k] += amount;
     }
     const players = Object.entries(total).map(([id, t]) => {
       const who = start.players.find(p => p.netId === id) ?? {};

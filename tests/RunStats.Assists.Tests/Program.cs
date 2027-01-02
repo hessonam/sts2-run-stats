@@ -203,6 +203,9 @@ Check("energy from the Radiance Bo gave her", "2", GivenEnergy.GiverOf(Give<Radi
 DamageAssists.Clear();
 Check("energy from her own Radiance", "1", GivenEnergy.GiverOf(Give<RadiancePower>(NewCreature(1), 3, ann)).ToString());
 Check("every energy giver is still in the game", "8", EnergyGiverPatch.TargetMethods().Count(m => m != null).ToString());
+var mend = Blank<MegaCrit.Sts2.Core.Entities.RestSite.MendRestSiteOption>();
+Set(mend, "Owner", bo.Player);
+Check("Bo's Mend is Bo's", "2", MendPatch.OwnerOf(mend).ToString());
 async Task<string> Effect()
 {
     string seen = $"{GivenEnergy.Giver.Value}";

@@ -204,6 +204,24 @@ test("a doubled hit scores half for the attacker and half for the Knockdown", ()
   assert.deepEqual([p("1").damage, score(p("1")), score(p("2"))], [20, 10, 10]);
 });
 
+test("mending a teammate counts once, as the rest site ended", () => {
+  const run = (...steps) => {
+    const l = log();
+    l.attempt("a"); l.ev("TurnStarted", state(pc("1", 90), pc("2", 90))); l.ev("CombatWon", {}); l.attempt(undefined);
+    const at = (session, type, data) => { l.ev(type, data); Object.assign(l.out.at(-1), { sessionId: session, context: { floor: 7, act: 1 } }); };
+    for (const s of steps) at(...s);
+    const r = analyzeRun(l.out);
+    return ["1", "2"].map(id => r.players.find(p => p.id === id)).map(p => [p.prevented, score(p), p.helpGiven - p.prevented]);
+  };
+  const heal = (session, to, amount, by) => [session, "PlayerHeal", { player: pc(to, 50), amount, healerNetId: by }];
+  const left = (session, one, two) => [session, "FloorRecord", { player_stats: [{ player_id: 1, rest_site_choices: one }, { player_id: 2, rest_site_choices: two }] }];
+  assert.deepEqual(run(heal("s", "1", 24, "2")), [[0, 0, 0], [24, 30, 0]]);
+  assert.deepEqual(run(heal("s", "1", 24, null)), [[0, 0, 0], [0, 0, 0]], "resting is not mending");
+  assert.deepEqual(run(heal("s", "1", 24, "2"), heal("s", "2", 8, "1"), left("s", ["MEND"], ["MEND"])), [[8, 10, 0], [24, 30, 0]]);
+  assert.deepEqual(run(heal("s", "1", 24, "2"), heal("t", "1", 24, "2"), left("t", ["SMITH"], ["MEND"])), [[0, 0, 0], [24, 30, 0]], "played again after a reload");
+  assert.deepEqual(run(heal("s", "1", 24, "2"), left("t", ["SMITH"], ["SMITH"])), [[0, 0, 0], [0, 0, 0]], "chose something else after a reload");
+});
+
 test("no card ranking when cards make no difference, one when a card does", () => {
   const strong = cardValue(runs(300, 0.35));
   assert.equal(strong.rows[0].card, "C0");

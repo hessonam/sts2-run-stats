@@ -139,15 +139,15 @@ charts read.
   Strength or Vigor they gave, Leadership and One For All, whole extra plays from Tag Team, the
   extra Poison ticks from Accelerant, and Poison applied through Concoct. It is also part of the teammates' own damage. When several
   players stack Vulnerable or Weak, the oldest stacks are the ones at work and later ones extend it.
-- *Damage prevented*: HP this player saved teammates with block, Weak and Strength loss, Dexterity,
+- *HP saved*: HP this player saved teammates with block, Weak and Strength loss, Dexterity,
   Buffer or Intangible they gave, HP they gave Osty, and hits they took on with Tank or Intercept.
   Taking hits on counts less the extra HP it cost them, and Osty's own HP goes before given HP.
   A teammate's own block and debuffs count first, whatever the order of play, so help for someone
   already covered counts as 0. When helpers overlap they share what was saved. Each enemy turn is
   judged as a whole, as Weak on one hit can save block for the next. Protecting yourself is not
-  counted.
+  counted. HP a teammate regains from this player's Mend is added to the whole run.
 - *Score*: damage, minus the part teammates' help added, plus assist damage, plus 1.25 for each HP
-  prevented (`WEIGHTS` in `analysis.js`). A hit's damage is so scored once, split between attacker
+  saved (`WEIGHTS` in `analysis.js`). A hit's damage is so scored once, split between attacker
   and helper. The 1.25 is what the game's cards charge for block against damage.
   Energy given to a teammate moves part of their score for that turn to the giver: the given energy
   they spent, out of all the energy they spent. Their own energy goes first, so given energy left
@@ -255,6 +255,7 @@ Since mod version `0.4.0` the log also covers the run around the fights:
 - `RunEnded` holds `victory`, `abandoned`, `startTime` and `buildId`. `startTime` with the seed
   identifies the matching `.run` file.
 - `PlayerHeal` is the HP a player is about to regain, in or out of combat, capped at the HP missing.
+  `healerNetId` is set when a teammate chose Mend.
 - `DamageAssist` is how much of a hit a teammate added (`damageAdded`), or how much of an enemy
   attack a debuff stopped (`damagePrevented`), with the `power` and the player behind it. The hit
   is recomputed without all of that help. When several kinds of help land on one hit, the
