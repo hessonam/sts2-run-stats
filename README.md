@@ -47,6 +47,7 @@ because their multiplicative effect has no equally clean attribution.
 | `mod/RunStats/src/` | Includes structured combat-event recording and an append-only journal independent of totals |
 | `mod/RunStats/index.html` | The browser table and per-floor charts (polls `/stats.json` once a second) |
 | `mod/RunStats/analysis.html`, `analysis.js` | The analysis page, and the code that turns event logs and run history into its figures |
+| `mod/RunStats/katex/` | [KaTeX](https://katex.org) 0.16.22 (MIT), which sets the score formula; only its main font is kept, inside the stylesheet |
 | `tests/RunStats.Attribution.Tests/` | Game-free checks of the attribution rules: `dotnet run --project tests/RunStats.Attribution.Tests` |
 | `tools/` | `restore-modded-progress.sh` / `.ps1`: repair the modded save profile after a Steam Cloud collision |
 | `dist/` | `README.md` for friends; `RunStats.zip` (gitignored) bundles it with the DLL, manifest and scripts |

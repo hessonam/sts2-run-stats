@@ -23,7 +23,7 @@ public static class ModEntry
         Recorder.Attach();
         Tracker = new RunStatsTracker();
         Tracker.Attach();
-        byte[] page = LoadPage("index.html"), analysis = LoadPage("analysis.html"), engine = LoadPage("analysis.js");
+        byte[] page = LoadPage("index.html"), analysis = LoadPage("analysis.html"), engine = LoadPage("analysis.js"), katex = LoadPage("katex.js"), katexStyle = LoadPage("katex.css");
         Server = new StatsHttpServer(ViewerPort, new Dictionary<string, Func<string, (string, byte[]?)>>
         {
             ["/"] = _ => ("text/html; charset=utf-8", page),
@@ -31,6 +31,8 @@ public static class ModEntry
             ["/stats.json"] = _ => ("application/json", ReadStats()),
             ["/analysis"] = _ => ("text/html; charset=utf-8", analysis),
             ["/analysis.js"] = _ => ("text/javascript; charset=utf-8", engine),
+            ["/katex.js"] = _ => ("text/javascript; charset=utf-8", katex),
+            ["/katex.css"] = _ => ("text/css; charset=utf-8", katexStyle),
             ["/latest-run"] = _ => ("text/plain; charset=utf-8", RecordedRuns.LatestRun(StatsFile.Directory) is { } run ? Encoding.UTF8.GetBytes(run) : null),
             ["/events.jsonl"] = query => ("application/x-ndjson", RecordedRuns.Events(StatsFile.Directory, Argument(query, "run"), long.TryParse(Argument(query, "from"), out long from) ? Math.Max(0, from) : 0)),
             ["/history.json"] = _ => ("application/json", RecordedRuns.History(HistoryDirectory)),

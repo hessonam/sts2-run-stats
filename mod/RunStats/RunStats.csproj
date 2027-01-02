@@ -47,6 +47,8 @@
     <EmbeddedResource Include="index.html" LogicalName="RunStats.index.html" />
     <EmbeddedResource Include="analysis.html" LogicalName="RunStats.analysis.html" />
     <EmbeddedResource Include="analysis.js" LogicalName="RunStats.analysis.js" />
+    <EmbeddedResource Include="katex/katex.min.js" LogicalName="RunStats.katex.js" />
+    <EmbeddedResource Include="katex/katex.min.css" LogicalName="RunStats.katex.css" />
   </ItemGroup>
 
   <!-- Copy the built mod into the game's mods folder so a plain `dotnet build` installs it. -->
