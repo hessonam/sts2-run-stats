@@ -25,9 +25,11 @@
   const blank = () => ({ damage: 0, assisted: 0, assists: 0, prevented: 0, energyAssists: 0, energyAssisted: 0, matesEnergy: 0, mended: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
 
   // Damage a teammate's help added scores for the teammate alone, so no hit counts twice. The
-  // game's own cards price a point of block at about 1.25 damage.
-  const WEIGHTS = { damage: 1, assisted: -1, assists: 1, prevented: 1.25, energyAssists: 1, energyAssisted: -1 };
-  const score = s => sum(Object.keys(WEIGHTS).map(k => WEIGHTS[k] * s[k]));
+  // game's own cards price a point of block at about 1.25 damage, and enemy HP, unlike a player's,
+  // grows with the party.
+  const WEIGHTS = { damage: 1, assisted: -1, assists: 1, energyAssists: 1, energyAssisted: -1 };
+  const HP_WORTH = 1.25;
+  const score = (s, hpWorth) => sum(Object.keys(WEIGHTS).map(k => WEIGHTS[k] * s[k])) + hpWorth * s.prevented;
 
   // HP a player would have lost to these hits with only some of the block and debuffs in play.
   function lossWith(log, block, debuff, moved = true) {
@@ -60,14 +62,14 @@
     return helped;
   }
 
-  function analyzeFight(attempt) {
+  function analyzeFight(attempt, hpWorth) {
     const players = {}, cards = {}, actions = {}, guard = {}, ostyGifts = {}, energyGifts = {}, turns = {}, hits = [], last = {}, lastOn = {};
     let totalTurns = 0, lastRound = null;
     const P = id => players[id] ||= blank();
     const C = (id, card) => cards[id + "|" + card] ||= { playerNetId: id, card, plays: 0, energy: 0, damage: 0, block: 0, debuffs: 0 };
     // What a player scored, and the energy they spent, in one round. Energy transfers come on top.
     const T = (id, round) => (turns[id] ??= {})[round] ??= { score: 0, spent: 0, used: {} };
-    const earn = (id, key, n, round) => { P(id)[key] += n; T(id, round).score += WEIGHTS[key] * n; };
+    const earn = (id, key, n, round) => { P(id)[key] += n; T(id, round).score += (key === "prevented" ? hpWorth : WEIGHTS[key]) * n; };
     const G = id => guard[id] ||= { own: 0, mates: {}, log: [] };
     const held = g => g.own + sum(Object.values(g.mates));
     const dealerOf = c => c?.playerNetId ?? c?.petOwnerNetId;
@@ -288,7 +290,9 @@
   // history is optional: with it each fight also gets the HP this party would usually lose there.
   function analyzeRun(events, history = []) {
     const start = events.find(e => e.type === "RunStarted")?.data ?? { players: [] };
-    const fights = countedAttempts(events).map(analyzeFight);
+    const size = start.players.length || Math.max(1, ...events.map(e => e.data?.players?.length ?? 0));
+    const hpWorth = HP_WORTH * size;
+    const fights = countedAttempts(events).map(a => analyzeFight(a, hpWorth));
     const others = historyFights(history.filter(r => r.seed !== start.seed)), expect = others.length ? hpModel(others) : null;
     for (const f of fights) {
       const ids = Object.keys(f.players);
@@ -326,7 +330,7 @@
       };
     });
     const end = [...events].reverse().find(e => e.type === "RunEnded")?.data;
-    return { seed: start.seed, ascension: start.ascensionLevel, result: end ? (end.victory ? "won" : end.abandoned ? "abandoned" : "lost") : "in progress", players, fights, cards: Object.values(cards) };
+    return { seed: start.seed, ascension: start.ascensionLevel, result: end ? (end.victory ? "won" : end.abandoned ? "abandoned" : "lost") : "in progress", hpWorth, players, fights, cards: Object.values(cards) };
   }
 
   // Steam IDs are longer than a JavaScript number can hold, so they are read as text.

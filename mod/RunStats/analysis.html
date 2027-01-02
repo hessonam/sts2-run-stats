@@ -78,10 +78,10 @@ function identify() {
 }
 
 // Scored from the whole numbers on the page, so that the formula adds up as shown.
-const score = p => A.score(Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === "number" ? Math.round(v) : v])));
+const score = p => A.score(Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === "number" ? Math.round(v) : v])), run.hpWorth);
 const tex = n => fmt(n).replace(/,/g, "{,}");
 function formula(p) {
-  const terms = [["+", p.damage, "damage"], ["-", p.assisted, "assisted by\\\\teammates"], ["+", p.assists, "assist\\\\damage"], ["+", p.prevented, "HP saved", "1.25 \\times "], ["+", p.energyAssists, "energy\\\\you gave"], ["-", p.energyAssisted, "teammates'\\\\energy"]].filter(([, n], i) => !i || Math.round(n));
+  const terms = [["+", p.damage, "damage"], ["-", p.assisted, "assisted by\\\\teammates"], ["+", p.assists, "assist\\\\damage"], ["+", p.prevented, "HP saved", `${run.hpWorth} \\times `], ["+", p.energyAssists, "energy\\\\you gave"], ["-", p.energyAssisted, "teammates'\\\\energy"]].filter(([, n], i) => !i || Math.round(n));
   if (terms.length < 2) return "";
   const lines = t => `\\substack{${t.split("\\\\").map(l => `\\textcolor{#9a8f88}{\\vphantom{(}\\text{${l}}}`).join("\\\\")}}`;
   return `<div class="formula">${katex.renderToString(terms.map(([sign, n, label, times = ""], i) => `${i ? sign : ""} {\\underbrace{${times}${tex(n)}\\vphantom{,}}_{${lines(label)}}}`).join(" ") + ` = ${tex(score(p))}`, { throwOnError: false })}</div>`;

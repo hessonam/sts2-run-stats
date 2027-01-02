@@ -1,7 +1,8 @@
 // node --test tests/analysis.test.js
 const test = require("node:test"), assert = require("node:assert/strict");
-const { analyzeRun, digitRolls, score, parseHistory, cardValue, hpHistory } = require("../mod/RunStats/analysis.js");
+const { analyzeRun, digitRolls, score: scoreAt, parseHistory, cardValue, hpHistory } = require("../mod/RunStats/analysis.js");
 
+const score = (p, players = 2) => scoreAt(p, 1.25 * players);
 const pc = (id, hp, block = 0) => ({ playerNetId: id, hp, maxHp: 100, block, modelId: "X" });
 const mob = (hp = 50) => ({ modelId: "MOB", hp, maxHp: 50, block: 0 });
 const state = (...cs) => ({ players: [{ netId: "1" }, { netId: "2" }], creatures: cs.map(creature => ({ creature, powers: [] })) });
@@ -48,7 +49,8 @@ test("a won fight, with an abandoned attempt before it", () => {
   assert.equal(bo.helpGiven, 15, "block on an ally belongs to the giver");
   assert.equal(bo.prevented, 7, "an 11 damage hit, 4 of it on her own block");
   assert.equal(bo.assists, 10);
-  assert.equal(score(bo), 30 + 10 + 1.25 * 7);
+  assert.equal(score(bo), 30 + 10 + 2.5 * 7);
+  assert.equal(r.hpWorth, 2.5, "1.25 for each of the two players");
   assert.equal(score(ann), 20 - 10, "what Bo added is not hers");
   assert.deepEqual(bo.assistBy, { VULNERABLE_POWER: 6, KNOCKDOWN_POWER: 4 });
   assert.equal(bo.kills, 1);
@@ -150,6 +152,25 @@ test("given energy earns its share of the turn it was spent in", () => {
   assert.deepEqual(figures(p, "1", "2"), [15, 25], "what Vulnerable added is already Bo's, so only 30 is shared");
 });
 
+test("saved HP is worth 1.25 damage for each player in the run", () => {
+  for (const [players, worth] of [[2, 2.5], [3, 3.75], [4, 5]]) {
+    const l = log();
+    l.ev("RunStarted", { seed: "S", players: Array.from({ length: players }, (_, i) => ({ netId: String(i + 1), name: "P", character: "SILENT" })) });
+    l.attempt("a"); l.ev("TurnStarted", state(pc("1", 90), pc("2", 90)));
+    l.card("b", "2", "SHIELD_ALLY", 1); l.block("1", 12, "b"); l.hurt("1", 90, 8, 0);
+    l.ev("CombatWon", {});
+    const r = analyzeRun(l.out), bo = r.players.find(p => p.id === "2");
+    assert.deepEqual([r.hpWorth, bo.prevented, scoreAt(bo, r.hpWorth)], [worth, 8, 8 * worth]);
+  }
+  // Ann saves Bo 8 HP (worth 20) in a turn where half her energy came from him.
+  const p = turn(l => {
+    l.ev("EnergyGained", { playerNetId: "1", giverNetId: "2", amount: 2 });
+    l.ev("CardPlayed", { card: { id: "SHIELD_ALLY", upgradeLevel: 0 }, playerNetId: "1", resourceCostPaid: true, energyLeft: 0, resources: { energySpent: 4 } }, "a");
+    l.block("2", 8, "a"); l.hurt("2", 90, 8, 0);
+  });
+  assert.deepEqual([score(p("1")), score(p("2"))], [10, 10]);
+});
+
 test("block that expired protects from nothing", () => {
   const p = turn(l => {
     l.block("1", 12, "bo"); l.ev("BlockCleared", { player: pc("1", 90, 0) });
@@ -215,10 +236,10 @@ test("mending a teammate counts once, as the rest site ended", () => {
   };
   const heal = (session, to, amount, by) => [session, "PlayerHeal", { player: pc(to, 50), amount, healerNetId: by }];
   const left = (session, one, two) => [session, "FloorRecord", { player_stats: [{ player_id: 1, rest_site_choices: one }, { player_id: 2, rest_site_choices: two }] }];
-  assert.deepEqual(run(heal("s", "1", 24, "2")), [[0, 0, 0], [24, 30, 0]]);
+  assert.deepEqual(run(heal("s", "1", 24, "2")), [[0, 0, 0], [24, 60, 0]]);
   assert.deepEqual(run(heal("s", "1", 24, null)), [[0, 0, 0], [0, 0, 0]], "resting is not mending");
-  assert.deepEqual(run(heal("s", "1", 24, "2"), heal("s", "2", 8, "1"), left("s", ["MEND"], ["MEND"])), [[8, 10, 0], [24, 30, 0]]);
-  assert.deepEqual(run(heal("s", "1", 24, "2"), heal("t", "1", 24, "2"), left("t", ["SMITH"], ["MEND"])), [[0, 0, 0], [24, 30, 0]], "played again after a reload");
+  assert.deepEqual(run(heal("s", "1", 24, "2"), heal("s", "2", 8, "1"), left("s", ["MEND"], ["MEND"])), [[8, 20, 0], [24, 60, 0]]);
+  assert.deepEqual(run(heal("s", "1", 24, "2"), heal("t", "1", 24, "2"), left("t", ["SMITH"], ["MEND"])), [[0, 0, 0], [24, 60, 0]], "played again after a reload");
   assert.deepEqual(run(heal("s", "1", 24, "2"), left("t", ["SMITH"], ["SMITH"])), [[0, 0, 0], [0, 0, 0]], "chose something else after a reload");
 });
 
@@ -234,7 +255,7 @@ test("a score rolls digit by digit to its new value", () => {
 test("an attack stopped by Whistle saves what it would have cost", () => {
   const skip = (l, amount, ostyHp = 0, by = "2") => l.ev("AttackSkipped", { playerNetId: by, amount, ostyHp, dealer: mob(), target: pc("1", 90) });
   let p = turn(l => skip(l, 30));
-  assert.deepEqual([p("2").prevented, score(p("2"))], [30, 37.5]);
+  assert.deepEqual([p("2").prevented, score(p("2"))], [30, 75]);
   p = turn(l => { l.block("1", 20); skip(l, 30); });
   assert.deepEqual([p("2").prevented, p("2").helpGiven], [10, 30], "she had 20 of it blocked");
   p = turn(l => { l.block("1", 20); skip(l, 15); l.hurt("1", 90, 20, 0); });

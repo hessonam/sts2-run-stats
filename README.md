@@ -146,9 +146,10 @@ charts read.
   already covered counts as 0. When helpers overlap they share what was saved. Each enemy turn is
   judged as a whole, as Weak on one hit can save block for the next. Protecting yourself is not
   counted. HP a teammate regains from this player's Mend is added to the whole run.
-- *Score*: damage, minus the part teammates' help added, plus assist damage, plus 1.25 for each HP
-  saved (`WEIGHTS` in `analysis.js`). A hit's damage is so scored once, split between attacker
+- *Score*: damage, minus the part teammates' help added, plus assist damage, plus 1.25 times the
+  number of players for each HP saved (`WEIGHTS` and `HP_WORTH` in `analysis.js`). A hit's damage is so scored once, split between attacker
   and helper. The 1.25 is what the game's cards charge for block against damage.
+  It grows with the party because enemy HP does, while a player's HP stays the same.
   Energy given to a teammate moves part of their score for that turn to the giver: the given energy
   they spent, out of all the energy they spent. Their own energy goes first, so given energy left
   over earns nothing. This is a rule of thumb, as it treats all of the turn's energy as equal.
