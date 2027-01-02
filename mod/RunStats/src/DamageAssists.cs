@@ -21,12 +21,12 @@ namespace RunStats;
 public static class DamageAssists
 {
     private sealed record Part(ulong Player, string Power, decimal Weight);
-    private sealed record Pending(bool Added, ulong Attacker, decimal Actual, decimal Without, List<Part> Parts, List<Part> Replay);
+    private sealed record Pending(bool Added, ulong Attacker, decimal Actual, decimal Without, List<Part> Parts, List<Part> Replay, int Extra);
 
-    private static readonly AssistLedger Ledger = new();
+    internal static readonly AssistLedger Ledger = new();
     private static readonly Dictionary<(uint dealer, uint target), Pending> Hits = new();
     private static readonly Dictionary<CardModel, List<Part>> Replays = new();
-    private static readonly List<(uint creature, long amount, ulong giver)> Expiring = new();
+    private static readonly List<(uint creature, string power, long amount, ulong giver)> Expiring = new();
 
     public static void Clear()
     {
@@ -45,18 +45,18 @@ public static class DamageAssists
         string name = power.Id.Entry;
         long amount = (long)entry.Amount;
         if (amount > 0) Ledger.Add(id, name, PlayerOf(entry.Applier), amount);
-        else if (power is StrengthPower or VigorPower)
+        else if (power is StrengthPower or VigorPower or DexterityPower)
         {
-            // The game books the end of temporary Strength to its holder, not to its giver.
-            int i = Expiring.FindIndex(e => power is StrengthPower && e.creature == id && e.amount == -amount);
+            // The game books the end of temporary Strength or Dexterity to its holder, not to its giver.
+            int i = Expiring.FindIndex(e => e.power == name && e.creature == id && e.amount == -amount);
             Ledger.Take(id, name, -amount, i < 0 ? PlayerOf(entry.Applier) : Expiring[i].giver);
             if (i >= 0) Expiring.RemoveAt(i);
         }
     }
 
-    public static void OnTemporaryStrengthEnding(TemporaryStrengthPower power)
+    public static void OnTemporaryPowerEnding(PowerModel temporary, string power)
     {
-        if (!power.Owner.IsMonster && power.Owner.CombatId is uint id && power.Amount > 0) Expiring.Add((id, power.Amount, PlayerOf(power.Applier)));
+        if (!temporary.Owner.IsMonster && temporary.Owner.CombatId is uint id && temporary.Amount > 0) Expiring.Add((id, power, temporary.Amount, PlayerOf(temporary.Applier)));
     }
 
     /// <summary>Tag Team makes a teammate's attack play again. Those plays are its doing.</summary>
@@ -83,7 +83,7 @@ public static class DamageAssists
             full += enchantment.EnchantDamageAdditive(full, props);
             full *= enchantment.EnchantDamageMultiplicative(full, props);
         }
-        decimal without = full;
+        decimal without = full, unmoved = full;
         var flat = new List<Part>();
         var parts = new List<Part>();
         var models = runState.IterateHookListeners(combatState).ToList();
@@ -99,6 +99,7 @@ public static class DamageAssists
                 }
             full += amount;
             without += own;
+            unmoved += amount;
         }
         foreach (Part p in flat) parts.Add(p with { Weight = p.Weight / Math.Max(1m, without) });
 
@@ -107,8 +108,11 @@ public static class DamageAssists
         foreach (AbstractModel m in models)
         {
             decimal cap = m.ModifyDamageCap(target, props, dealer, cardSource, cardPlay);
+            if (!added && cap < full && m is IntangiblePower && Helpers(m).ToList() is [var (helper, _)] && helper != PlayerOf(target))
+                parts.Add(new Part(helper, m.Id.Entry, 1m - cap / full));
+            else without = Math.Min(without, cap);
             full = Math.Min(full, cap);
-            without = Math.Min(without, cap);
+            unmoved = Math.Min(unmoved, cap);
         }
 
         // The replica must reproduce the game's own result before its counterfactual is trusted.
@@ -116,7 +120,8 @@ public static class DamageAssists
         List<Part> replay = new();
         if (added && cardPlay != null && Replays.TryGetValue(cardPlay.Card, out var extra)
             && cardPlay.PlayIndex >= cardPlay.PlayCount - extra.Sum(p => p.Weight)) replay = extra;
-        if (parts.Count > 0 || replay.Count > 0) Hits[(dealerId, targetId)] = new Pending(added, attacker, actual, Math.Max(0m, without), parts, replay);
+        int takenOn = Math.Max(0, (int)actual - (int)Math.Max(0m, unmoved));
+        if (parts.Count > 0 || replay.Count > 0 || takenOn > 0) Hits[(dealerId, targetId)] = new Pending(added, attacker, actual, Math.Max(0m, without), parts, replay, takenOn);
 
         void Multiply(AbstractModel m, decimal factor)
         {
@@ -142,7 +147,7 @@ public static class DamageAssists
                 }
                 if (own != factor && debilitate != null) parts.Add(new Part(doubler, debilitate.Id.Entry, Math.Abs(factor - single)));
             }
-            else if (added ? factor > 1m : factor < 1m && m is PowerModel p && p.Owner == dealer)
+            else if (added ? factor > 1m : factor < 1m && m is PowerModel p && (p.Owner == dealer || p is CoveredPower or GuardedPower))
             {
                 foreach (var (helper, share) in Helpers(m))
                 {
@@ -152,6 +157,8 @@ public static class DamageAssists
             }
             full *= factor;
             without *= own;
+            // Tank and Intercept take on more damage in exchange for what teammates are spared.
+            if (!(m is TankPower or InterceptPower && factor > 1m)) unmoved *= factor;
         }
 
         // The players other than the attacker behind a modifier, and how much of it is theirs. Most
@@ -161,7 +168,7 @@ public static class DamageAssists
             if (m is RelicModel relic) return Only(relic.Owner?.NetId ?? 0);
             if (m is not PowerModel p) return [];
             ulong holder = PlayerOf(p.Owner);
-            if (holder != 0 && holder != attacker) return Only(holder);
+            if (added && holder != 0 && holder != attacker) return Only(holder);
             if (p.InstanceType != PowerInstanceType.None || p.Owner.CombatId is not uint id) return Only(PlayerOf(p.Applier));
             if (p.Amount <= 0) return Only(PlayerOf(p.Applier)); // lasts forever, so it has no stacks
             // Several players' stacks merge into one power. Here stacks only make it last longer, so the
@@ -176,10 +183,13 @@ public static class DamageAssists
 
     public static void OnDamage(DamageReceivedEntry entry)
     {
+        TeamProtection.OnDamage(entry);
         if (!entry.Result.Props.IsPoweredAttack()) return;
         if (entry.Dealer?.CombatId is not uint dealerId || entry.Receiver.CombatId is not uint targetId) return;
         if (!Hits.Remove((dealerId, targetId), out Pending? hit)) return;
 
+        if (hit.Extra > 0)
+            ModEntry.Recorder?.RecordHook("DamageTakenOn", () => new { target = CombatEventData.Creature(entry.Receiver), amount = hit.Extra });
         foreach (var (player, power, amount) in Credits(hit, entry.Result.TotalDamage))
             ModEntry.Recorder?.RecordHook("DamageAssist", () => new
             {
@@ -238,6 +248,6 @@ public static class GivenStrengthEndPatch
     [HarmonyPrefix]
     public static void Prefix(TemporaryStrengthPower __instance, IEnumerable<Creature> participants)
     {
-        if (participants.Contains(__instance.Owner)) DamageAssists.Guard(() => DamageAssists.OnTemporaryStrengthEnding(__instance));
+        if (participants.Contains(__instance.Owner)) DamageAssists.Guard(() => DamageAssists.OnTemporaryPowerEnding(__instance, "STRENGTH_POWER"));
     }
 }

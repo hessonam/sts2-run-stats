@@ -30,11 +30,11 @@
   const score = s => sum(Object.keys(WEIGHTS).map(k => WEIGHTS[k] * s[k]));
 
   // HP a player would have lost to these hits with only some of the block and debuffs in play.
-  function lossWith(log, block, debuff) {
+  function lossWith(log, block, debuff, moved = true) {
     let pool = 0, lost = 0;
     for (const e of log) {
       if (e.giver) { if (block(e.giver)) pool += e.amount; continue; }
-      const damage = e.blocked + e.unblocked + sum(e.cuts.map(c => debuff(c.player) ? 0 : c.amount));
+      const damage = e.blocked + e.unblocked + sum(e.cuts.map(c => debuff(c.player) ? 0 : c.amount)) - (moved ? 0 : e.extra);
       const absorbed = e.unblockable ? 0 : Math.min(pool, Math.max(0, damage));
       pool -= absorbed; lost += Math.max(0, damage - absorbed);
     }
@@ -61,7 +61,7 @@
   }
 
   function analyzeFight(attempt) {
-    const players = {}, cards = {}, actions = {}, guard = {}, hits = [], last = {}, lastOn = {};
+    const players = {}, cards = {}, actions = {}, guard = {}, ostyGifts = {}, hits = [], last = {}, lastOn = {};
     let totalTurns = 0, lastRound = null;
     const P = id => players[id] ||= blank();
     const C = (id, card) => cards[id + "|" + card] ||= { playerNetId: id, card, plays: 0, energy: 0, damage: 0, block: 0, debuffs: 0 };
@@ -77,6 +77,9 @@
       if (g.log.some(e => !e.giver)) {
         const helped = savings(id, g.log);
         for (const p in helped) P(p).prevented += helped[p];
+        // Damage taken on for teammates is moved, not prevented, as far as it cost HP here.
+        const all = () => true, cost = lossWith(g.log, all, all) - lossWith(g.log, all, all, false);
+        P(id).prevented -= cost; P(id).helpGiven -= cost;
       }
       const keep = held(g) ? Math.min(1, standing / held(g)) : 0;
       g.own *= keep;
@@ -110,25 +113,46 @@
         case "BlockGainedEntry": {
           const to = p.receiver?.playerNetId;
           if (!to) break;
-          const giver = action?.player ?? p.platingNetId ?? to, g = G(to);
-          if (giver === to) g.own += p.amount;
-          else {
-            P(giver).helpGiven += p.amount; g.mates[giver] = (g.mates[giver] ?? 0) + p.amount;
-            if (action?.card) C(action.player, action.card).block += p.amount;
-          }
-          g.log.push({ giver, amount: p.amount });
+          const giver = action?.player ?? p.giverNetId ?? to;
+          gain(to, giver, p.amount);
+          if (giver !== to && action?.card) C(action.player, action.card).block += p.amount;
+          break;
+        }
+        case "BlockAssist": {
+          const to = d.receiver.playerNetId, from = guard[to]?.log.findLast(x => x.giver);
+          if (!from || from.giver === d.playerNetId) break;
+          gain(to, from.giver, -d.amount, from);
+          gain(to, d.playerNetId, d.amount);
+          break;
+        }
+        case "SummonedEntry": {
+          const to = p.player?.playerNetId, giver = action?.player;
+          if (!to || !giver || giver === to) break;
+          const gifts = ostyGifts[to] ||= {};
+          gifts[giver] = (gifts[giver] ?? 0) + p.amount; P(giver).helpGiven += p.amount;
+          break;
+        }
+        case "DamageTakenOn": {
+          const h = lastOn[dealerOf(d.target)];
+          if (h) h.extra = d.amount;
           break;
         }
         case "DamageReceivedEntry": {
           const r = p.result, to = r.receiver;
           if (to.playerNetId) {
-            const g = G(to.playerNetId), h = { blocked: r.blockedDamage, unblocked: r.unblockedDamage, unblockable: /Unblockable/.test(r.props), cuts: [] };
+            const g = G(to.playerNetId), h = { blocked: r.blockedDamage, unblocked: r.unblockedDamage, unblockable: /Unblockable/.test(r.props), cuts: [], extra: 0 };
             P(to.playerNetId).hpLost += r.unblockedDamage;
             g.log.push(h); lastOn[to.playerNetId] = h;
             const own = Math.min(g.own, r.blockedDamage), mates = sum(Object.values(g.mates));
             g.own -= own;
             if (mates) for (const q in g.mates) g.mates[q] *= Math.max(0, 1 - (r.blockedDamage - own) / mates);
-          } else if (!to.petOwnerNetId) {
+          } else if (to.petOwnerNetId) {
+            // Osty stands in for its owner. HP teammates gave it is used after its own.
+            const gifts = ostyGifts[to.petOwnerNetId] ?? {}, given = sum(Object.values(gifts));
+            const used = Math.min(given, Math.max(0, r.unblockedDamage - Math.max(0, to.hp + r.unblockedDamage - given)));
+            if (given) for (const q in gifts) { const n = used * gifts[q] / given; P(q).prevented += n; gifts[q] -= n; }
+            if (to.hp <= 0) delete ostyGifts[to.petOwnerNetId];
+          } else {
             const from = dealerOf(p.dealer) ?? p.card?.ownerNetId;
             hit(to, { round, blocked: r.blockedDamage, unblocked: r.unblockedDamage, killed: r.wasTargetKilled, card: action?.card && action.player === from ? action.card : null, shares: from ? [[from, r.totalDamage]] : [], guessed: !dealerOf(p.dealer) });
           }
@@ -166,6 +190,12 @@
           for (const q of d.shares) cut(d.target, q.playerNetId, q.prevented);
           break;
       }
+    }
+    function gain(to, giver, amount, entry) {
+      const g = G(to);
+      if (giver === to) g.own += amount;
+      else { P(giver).helpGiven += amount; g.mates[giver] = (g.mates[giver] ?? 0) + amount; }
+      if (entry) entry.amount += amount; else g.log.push({ giver, amount });
     }
     function cut(target, player, amount) {
       lastOn[dealerOf(target)]?.cuts.push({ player, amount });

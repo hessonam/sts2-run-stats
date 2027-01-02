@@ -62,13 +62,15 @@ public static class DyingEnemies
     {
         if (enemy.CombatId is not uint id) return;
         int tick = Ticks[id] = Ticks.GetValueOrDefault(id) + 1;
-        if (tick == 1) return;
         var holders = (enemy.CombatState?.GetOpponentsOf(enemy) ?? []).Where(c => c.IsAlive && c.Player != null)
             .Select(c => (c.Player!.NetId, c.GetPowerAmount<AccelerantPower>())).ToList();
-        foreach (var (helper, amount) in AccelerantCredits(paid, holders))
+        var extra = tick == 1 ? [] : AccelerantCredits(paid, holders);
+        // An extra tick is Accelerant's doing whoever supplied the Poison.
+        string power = extra.Count > 0 ? "ACCELERANT_POWER" : "CONCOCT_POWER";
+        foreach (var (helper, amount) in extra.Count > 0 ? extra : GivenPoison.Credits(id, paid))
             ModEntry.Recorder?.RecordHook("DamageAssist", () => new
             {
-                power = "ACCELERANT_POWER", effect = "damageAdded", playerNetId = helper.ToString(), amount,
+                power, effect = "damageAdded", playerNetId = helper.ToString(), amount,
                 dealer = (object?)null, target = CombatEventData.Creature(enemy),
             });
     }

@@ -135,10 +135,12 @@ charts read.
     is doomed. If it is, hits still count as long as it dies before Doom gets to it.
 - *Assist damage*: how much of teammates' damage came from this player's help. That is
   multipliers such as Vulnerable, Debilitate, Knockdown and Flanking, flat bonuses such as
-  Strength or Vigor they gave, Leadership and One For All, whole extra plays from Tag Team, and
-  the extra Poison ticks from Accelerant. It is also part of the teammates' own damage. When several
+  Strength or Vigor they gave, Leadership and One For All, whole extra plays from Tag Team, the
+  extra Poison ticks from Accelerant, and Poison applied through Concoct. It is also part of the teammates' own damage. When several
   players stack Vulnerable or Weak, the oldest stacks are the ones at work and later ones extend it.
-- *Damage prevented*: HP that block, Weak and Strength loss from this player saved teammates.
+- *Damage prevented*: HP this player saved teammates with block, Weak and Strength loss, Dexterity,
+  Buffer or Intangible they gave, HP they gave Osty, and hits they took on with Tank or Intercept.
+  Taking hits on counts less the extra HP it cost them, and Osty's own HP goes before given HP.
   A teammate's own block and debuffs count first, whatever the order of play, so help for someone
   already covered counts as 0. When helpers overlap they share what was saved. Each enemy turn is
   judged as a whole, as Weak on one hit can save block for the next. Protecting yourself is not
@@ -215,7 +217,8 @@ plays, and clears on completion, failure or cancellation. Explicit block-to-play
 can link to a completed action; a later Poison tick or other delayed effect without an explicit
 source is not guessed to belong to the last card played. An `actionId` identifies resolving
 execution context, not necessarily ownership of every triggered effect. State snapshots
-still contain hands even though individual draw events are omitted.
+still contain hands. Cards drawn by effects are logged (`CardDrawnEntry`); the draw at the start of
+a turn is not.
 Damage effects use `type == "DamageReceivedEntry"` with either `source == "history"` or
 `source == "hook"`. Both contain `data.payload.result`; the hook form has
 `data.captureMethod == "afterDamageGiven"` instead of a history index. Sum by event type,
@@ -253,6 +256,9 @@ Since mod version `0.4.0` the log also covers the run around the fights:
   is recomputed without all of that help. When several kinds of help land on one hit, the
   difference is shared by how much each raised it, so the parts never exceed what was added.
   Energy, cards drawn and block given to teammates are not turned into damage.
+- `BlockAssist` is the part of a card's block that came from Dexterity a teammate gave.
+- `DamageTakenOn` is the extra damage a hit did to a player because of their own Tank or Intercept.
+- `EnergyGained` is energy a player got during a fight. It is not scored.
 - `DyingEnemyHit` follows a hit on an enemy that Poison or Doom was already going to kill, with
   whose stacks they were and whether the enemy was about to attack.
 - `DamageCredited` is the player credited with damage the game records without a dealer, such as

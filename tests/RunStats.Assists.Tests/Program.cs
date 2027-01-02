@@ -65,6 +65,7 @@ void Hit(string name, string expected, int expectedDamage, Action setUp, Creatur
     decimal dealt = damage;
     foreach (var m in models) dealt += m.ModifyDamageAdditive(target, dealt, ValueProp.Move, dealer, card, null);
     foreach (var m in models) dealt *= m.ModifyDamageMultiplicative(target, dealt, ValueProp.Move, dealer, card, null);
+    foreach (var m in models) dealt = Math.Min(dealt, m.ModifyDamageCap(target, ValueProp.Move, dealer, card, null));
     DamageAssists.OnDamageComputed(run, null, target, dealer, damage, ValueProp.Move, card, play, dealt);
     var hits = (IDictionary)typeof(DamageAssists).GetField("Hits", Any)!.GetValue(null)!;
     string got = "";
@@ -115,6 +116,70 @@ Creature enemy = NewCreature(0);
 Hit("Bo's Weak", "Bo WEAK 5", 15, () => Give<WeakPower>(mob, 1, bo), enemy, damage: 20);
 Hit("Cy's Debilitate doubles Bo's Weak", "Bo WEAK 5, Cy DEBILITATE 5", 10, () => { Give<WeakPower>(mob, 1, bo); Give<DebilitatePower>(mob, 1, cy); }, enemy, damage: 20);
 Hit("Weak of no player", "", 15, () => Give<WeakPower>(mob, 1, null), enemy, damage: 20);
+
+T Vars<T>(T power) where T : PowerModel
+{
+    if (power is InterceptPower) Set(power, "_internalData", typeof(InterceptPower).GetMethod("InitInternalData", Any)!.Invoke(power, null));
+    return power;
+}
+Hit("Bo's Intercept covers her", "Bo COVERED 20", 0, () => Give<CoveredPower>(ann, 1, bo), enemy, damage: 20);
+Hit("Bo's Tank guards her", "Bo GUARDED 10", 10, () => Give<GuardedPower>(ann, 1, bo), enemy, damage: 20);
+Hit("Bo's Tank under Cy's Weak", "Bo GUARDED 9, Cy WEAK 4", 7, () => { Give<GuardedPower>(ann, 1, bo); Give<WeakPower>(mob, 1, cy); }, enemy, damage: 20);
+Hit("Intangible from Bo", "Bo INTANGIBLE 19", 1, () => Give<IntangiblePower>(ann, 1, bo), enemy, damage: 20);
+Hit("her own Intangible", "", 1, () => Give<IntangiblePower>(ann, 1, ann), enemy, damage: 20);
+int Extra() { var hits = (IDictionary)typeof(DamageAssists).GetField("Hits", Any)!.GetValue(null)!; return hits.Values.Cast<object>().Select(h => (int)h.GetType().GetProperty("Extra")!.GetValue(h)!).FirstOrDefault(); }
+Hit("her own Tank takes more", "", 30, () => Give<TankPower>(ann, 1, ann), enemy, damage: 20);
+Check("her own Tank takes 10 on", "10", Extra().ToString());
+Hit("she covers two", "", 60, () => { var cover = Vars(Give<InterceptPower>(ann, 1, bo)); var covered = (List<Creature>)cover.GetType().GetNestedType("Data", Any)!.GetField("coveredCreatures", Any)!.GetValue(typeof(PowerModel).GetField("_internalData", Any)!.GetValue(cover))!; covered.Add(bo); covered.Add(cy); }, enemy, damage: 20);
+Check("covering two takes 40 on", "40", Extra().ToString());
+
+ann = NewCreature(1); bo = NewCreature(2); mob = NewCreature(0);
+DamageAssists.Clear(); TeamProtection.Clear(); GivenPoison.Clear();
+var stopped = typeof(TeamProtection).GetField("Stopped", Any)!;
+string Stopped() => string.Join(",", ((Dictionary<uint, (ulong giver, string power, int amount)>)stopped.GetValue(null)!).Values.Select(s => $"{s.giver}:{s.amount}"));
+var buffer = Give<BufferPower>(ann, 1, bo);
+TeamProtection.OnHpLossComputed(ann, 14m, 0m, [buffer]);
+Check("Bo's Buffer stops what block let through", "2:14", Stopped());
+DamageAssists.Clear(); TeamProtection.Clear();
+ann = NewCreature(1);
+TeamProtection.OnHpLossComputed(ann, 14m, 0m, [Give<BufferPower>(ann, 1, ann)]);
+Check("her own Buffer", "", Stopped());
+
+string Dexterity(params (Creature by, int amount)[] gifts)
+{
+    DamageAssists.Clear();
+    var caster = Blank<DefendIronclad>();
+    ann = NewCreature(1);
+    Set(caster, "_owner", ann.Player);
+    Set(caster, "IsMutable", true);
+    DexterityPower? dex = null;
+    foreach (var (by, n) in gifts) dex = Give<DexterityPower>(ann, n, by == bo ? bo : ann);
+    int total = 5 + gifts.Sum(g => g.amount);
+    var play = new CardPlay { Card = caster, Player = null!, Target = null, ResultPile = default, Resources = default, IsAutoPlay = false, PlayIndex = 0, PlayCount = 1 };
+    TeamProtection.OnBlockComputed([dex!], ann, 5m, ValueProp.Move, play, total);
+    return string.Join(",", TeamProtection.TakeBlockParts(ann.CombatId!.Value, total).Select(p => $"{p.giver}:{p.amount}"));
+}
+Check("block from Bo's Dexterity", "2:3", Dexterity((bo, 3)));
+Check("block from Bo's and her own Dexterity", "2:3", Dexterity((ann, 2), (bo, 3)));
+Check("block from her own Dexterity", "", Dexterity((ann, 2)));
+
+DamageAssists.Clear(); GivenPoison.Clear();
+ann = NewCreature(1);
+void Poison(int n)
+{
+    var poison = Blank<PoisonPower>();
+    Set(poison, "Id", ModelDb.GetId<PoisonPower>()); Set(poison, "IsMutable", true); Set(poison, "_owner", mob);
+    var e = Blank<MegaCrit.Sts2.Core.Combat.History.Entries.PowerReceivedEntry>();
+    Set(e, "Power", poison); Set(e, "Amount", (decimal)n); Set(e, "Applier", ann); Set(e, "Actor", mob);
+    GivenPoison.OnPowerChanged(e);
+}
+string Tick(int n) => string.Join(",", GivenPoison.Credits(mob.CombatId!.Value, [(1ul, n)]).Select(c => $"{c.netId}:{c.amount}"));
+Poison(4);
+Check("her own Poison", "", Tick(4));
+GivenPoison.OnConcoct(Give<ConcoctPower>(ann, 4, bo), ann, 6, ValueProp.Move, mob); Poison(4);
+Check("half of it from Bo's Concoct", "2:4", Tick(8));
+GivenPoison.OnConcoct(ann.GetPower<ConcoctPower>()!, ann, 0, ValueProp.Move, mob); Poison(8);
+Check("a blocked hit applies none of Concoct's", "2:2", Tick(8));
 
 void Check(string name, string expected, string got)
 {

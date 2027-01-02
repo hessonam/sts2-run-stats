@@ -103,6 +103,32 @@ test("block and debuffs count only for the HP they saved", () => {
   assert.deepEqual([p("1").prevented, p("1").helpGiven], [0, 0], "her own Weak on a hit on her");
 });
 
+test("damage taken on for a teammate is moved, not prevented", () => {
+  const take = (l, blocked, lost, amount) => { l.hurt("2", 90, blocked, lost); l.ev("DamageTakenOn", { target: pc("2", 90), amount }); };
+  const cover = l => l.ev("DamageAssist", { power: "COVERED_POWER", effect: "damagePrevented", playerNetId: "2", amount: 20, dealer: mob(), target: pc("1", 90) });
+  let p = turn(l => { l.hurt("1", 90, 0, 0); cover(l); take(l, 0, 40, 20); });
+  assert.equal(p("2").prevented, 0);
+  p = turn(l => { l.block("2", 30); l.hurt("1", 90, 0, 0); cover(l); take(l, 30, 10, 20); });
+  assert.equal(p("2").prevented, 10, "Bo lost 10 and would have lost none");
+  p = turn(l => { l.block("2", 40); l.hurt("1", 90, 0, 0); cover(l); take(l, 40, 0, 20); });
+  assert.equal(p("2").prevented, 20, "Bo's block took it all");
+});
+
+test("block from a teammate's Dexterity is theirs", () => {
+  const p = turn(l => {
+    l.block("1", 8); l.ev("BlockAssist", { receiver: pc("1", 90), playerNetId: "2", amount: 3, power: "DEXTERITY_POWER" });
+    l.hurt("1", 88, 8, 2);
+  });
+  assert.deepEqual([p("2").prevented, p("2").helpGiven], [3, 3]);
+});
+
+test("Osty's own HP goes before HP a teammate gave it", () => {
+  const osty = hp => ({ petOwnerNetId: "1", hp, maxHp: 20, block: 0, modelId: "OSTY" });
+  const hurt = (l, left, n) => l.ev("DamageReceivedEntry", { payload: { dealer: mob(), result: { receiver: osty(left), totalDamage: n, blockedDamage: 0, unblockedDamage: n } } });
+  const p = turn(l => { l.ev("SummonedEntry", { payload: { player: pc("1", 90), amount: 6 } }, "bo"); hurt(l, 7, 3); hurt(l, 2, 5); });
+  assert.deepEqual([p("2").prevented, p("2").helpGiven], [4, 6], "10 HP, 6 of it Bo's: 8 lost is 4 of its own and 4 of Bo's");
+});
+
 test("block that expired protects from nothing", () => {
   const p = turn(l => {
     l.block("1", 12, "bo"); l.ev("BlockCleared", { player: pc("1", 90, 0) });

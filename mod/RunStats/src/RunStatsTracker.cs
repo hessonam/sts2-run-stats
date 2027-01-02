@@ -59,6 +59,8 @@ public sealed class RunStatsTracker
             StrengthMitigation.ClearPending();
             DamageAssists.Clear();
             DyingEnemies.Clear();
+            TeamProtection.Clear();
+            GivenPoison.Clear();
             snapshot.InCombat = true;
             foreach (Player player in state.Players) RefreshIdentity(snapshot, player);
         });
@@ -218,6 +220,7 @@ public sealed class RunStatsTracker
             case BlockGainedEntry block:
             {
                 if (block.Amount <= 0) return;
+                TeamProtection.OnBlockGained(block);
                 // Credit the card's player; without a card reference, the player whose card or
                 // potion is resolving (a triggered power or relic); then Plating's applier when the
                 // amount matches (a Plating potion thrown on an ally); otherwise the receiver.
@@ -231,6 +234,7 @@ public sealed class RunStatsTracker
             case PowerReceivedEntry power:
             {
                 DamageAssists.OnPowerChanged(power);
+                GivenPoison.OnPowerChanged(power);
                 if (IsFriendly(power.Power.Owner)) return;
                 SourcelessDamage.OnPowerChanged(snapshot, power);
                 StrengthMitigation.OnPowerChanged(snapshot, power);
@@ -257,12 +261,16 @@ public sealed class RunStatsTracker
 
     private static bool IsFriendly(Creature creature) => creature.IsPlayer || creature.IsPet;
 
-    internal static Player? PlatingApplier(Creature receiver, int amount)
+    private static Player? PlatingApplier(Creature receiver, int amount)
     {
         PlatingPower? plating = receiver.GetPower<PlatingPower>();
         if (plating == null || plating.Amount != amount) return null;
         return OwnerOf(plating.Applier);
     }
+
+    /// <summary>Who is behind block that arrives on its own: Plating, or block promised for next turn.</summary>
+    internal static Player? BlockGiver(Creature receiver, int amount) => PlatingApplier(receiver, amount)
+        ?? (receiver.GetPower<BlockNextTurnPower>() is { } promised && promised.Amount == amount ? OwnerOf(promised.Applier) : null);
 
     private static Player? OwnerOf(Creature? creature) => creature?.Player ?? creature?.PetOwner;
 

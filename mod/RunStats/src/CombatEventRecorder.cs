@@ -183,7 +183,7 @@ public sealed class CombatEventRecorder
                     _historyCursor++;
                     continue;
                 case CardPlayFinishedEntry:
-                case CardDrawnEntry:
+                case CardDrawnEntry { FromHandDraw: true }:
                 case CreatureAttackedEntry:
                 case EnergySpentEntry:
                 case PotionUsedEntry:
