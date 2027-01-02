@@ -1,6 +1,6 @@
 // node --test tests/analysis.test.js
 const test = require("node:test"), assert = require("node:assert/strict");
-const { analyzeRun, score, parseHistory, cardValue, hpHistory } = require("../mod/RunStats/analysis.js");
+const { analyzeRun, digitRolls, score, parseHistory, cardValue, hpHistory } = require("../mod/RunStats/analysis.js");
 
 const pc = (id, hp, block = 0) => ({ playerNetId: id, hp, maxHp: 100, block, modelId: "X" });
 const mob = (hp = 50) => ({ modelId: "MOB", hp, maxHp: 50, block: 0 });
@@ -220,6 +220,15 @@ test("mending a teammate counts once, as the rest site ended", () => {
   assert.deepEqual(run(heal("s", "1", 24, "2"), heal("s", "2", 8, "1"), left("s", ["MEND"], ["MEND"])), [[8, 10, 0], [24, 30, 0]]);
   assert.deepEqual(run(heal("s", "1", 24, "2"), heal("t", "1", 24, "2"), left("t", ["SMITH"], ["MEND"])), [[0, 0, 0], [24, 30, 0]], "played again after a reload");
   assert.deepEqual(run(heal("s", "1", 24, "2"), left("t", ["SMITH"], ["SMITH"])), [[0, 0, 0], [0, 0, 0]], "chose something else after a reload");
+});
+
+test("a score rolls digit by digit to its new value", () => {
+  assert.deepEqual(digitRolls("1,234", "1,236"), [null, null, null, null, [4, 5, 6]]);
+  assert.deepEqual(digitRolls("1,236", "1,234"), [null, null, null, null, [6, 5, 4]]);
+  assert.deepEqual(digitRolls("18", "21"), [[1, 2], [8, 9, 0, 1]]);
+  assert.deepEqual(digitRolls("105", "115"), [null, [0, 1], [5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5]], "the last digit goes all the way round");
+  assert.deepEqual(digitRolls("998", "1,001"), [[0, 1], null, [9, 0], [9, 0], [8, 9, 0, 1]], "a new leading digit comes up from 0");
+  assert.deepEqual(digitRolls("7", "7"), [null]);
 });
 
 test("no card ranking when cards make no difference, one when a card does", () => {

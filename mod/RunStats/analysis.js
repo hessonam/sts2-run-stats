@@ -430,6 +430,20 @@
     };
   }
 
-  const api = { analyzeRun, score, parseHistory, historyFights, hpModel, hpHistory, cardValue, short };
+  // The digits each character of a figure passes on its way to a new value: every digit from the
+  // first changed one on rolls up on a rise and down on a fall, all the way round if it ends where
+  // it began. Null for a character that stays put.
+  function digitRolls(prev, next) {
+    const value = s => +s.replace(/,/g, "").replace("−", "-"), up = value(next) > value(prev), from = prev.padStart(next.length).slice(-next.length);
+    let started = false;
+    return [...next].map((c, i) => {
+      started ||= c !== from[i];
+      if (!started || !/\d/.test(c)) return null;
+      const a = +from[i] || 0, n = ((up ? c - a : a - c) + 10) % 10 || 10;
+      return Array.from({ length: n + 1 }, (_, k) => (a + (up ? k : -k) + 20) % 10);
+    });
+  }
+
+  const api = { analyzeRun, digitRolls, score, parseHistory, historyFights, hpModel, hpHistory, cardValue, short };
   if (typeof module !== "undefined") module.exports = api; else root.RunAnalysis = api;
 })(this);

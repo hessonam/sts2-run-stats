@@ -28,6 +28,8 @@
   .row { display:grid; grid-template-columns:minmax(96px,1fr) 80px 80px 88px 80px 16px; gap:12px; align-items:center; width:100%; min-height:44px; border-bottom:1px solid var(--line); }
   .row.solo { grid-template-columns:minmax(64px,1fr) 80px; } .row.head { align-items:end; padding-bottom:4px; line-height:1.2; color:var(--muted); font-size:13px; font-weight:600; }
   .n { text-align:right; } .top { color:var(--accent); }
+  .roll { position:relative; display:inline-block; height:1lh; line-height:inherit; vertical-align:top; --edge:linear-gradient(transparent, #000 18%, #000 82%, transparent) no-repeat; -webkit-mask:var(--edge); mask:var(--edge); }
+  .roll > span { position:absolute; left:0; top:0; } .roll i { visibility:hidden; font-style:inherit; } .roll b { display:block; font-weight:inherit; }
   .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chev { color:var(--muted); font-size:12px; text-align:center; } [aria-expanded=true] .chev { transform:rotate(180deg); }
   .detail { padding:16px 0 24px 18px; border-bottom:1px solid var(--line); }
@@ -105,7 +107,7 @@ function table(players, f) {
   const cols = [["Damage", p => p.damage], ["Assist damage", p => p.assists], ["HP saved", p => p.prevented], ["Score", score]].filter(([l]) => !solo() || l === "Damage");
   const one = solo() ? " solo" : "";
   return `<div class="row head${one}"><span></span>${cols.map(([l]) => `<span class="n">${l}</span>`).join("")}${solo() ? "" : "<span></span>"}</div>${P.map(p => {
-    const on = solo() || open === p.id, cells = cols.map(([, k]) => `<span class="n ${!solo() && k(p) && k(p) === most(k) ? "top" : ""}">${fmt(k(p))}</span>`).join(""), name = `<span class="name">${swatch(p.id)}${who(p.id)}</span>`;
+    const on = solo() || open === p.id, cells = cols.map(([, k], i) => `<span ${i === cols.length - 1 ? `data-score="${esc(p.id)}" ` : ""}class="n ${!solo() && k(p) && k(p) === most(k) ? "top" : ""}">${fmt(k(p))}</span>`).join(""), name = `<span class="name">${swatch(p.id)}${who(p.id)}</span>`;
     return (solo() ? `<div class="row${one}">${name}${cells}</div>` : `<button class="row" data-open="${esc(p.id)}" aria-expanded="${on}">${name}${cells}<span class="chev">▾</span></button>`) + (on ? `<div class="detail">${detail(p, f)}</div>` : "");
   }).join("")}`;
 }
@@ -127,10 +129,29 @@ function runView() {
   return `<div class="scope"><h2>${f ? title(f) : "Whole run"}</h2>${f ? `<button class="meta" data-floor="">Whole run</button>` : ""}</div>` + table(P, f) + (run.fights.length > 1 ? strip(f) : "");
 }
 
+// Rolls each changed score to its new value, digit by digit, as net worth does on the budget site.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let shown = { view: null, scores: {} };
+function rollScores() {
+  const view = `${runName}|${floor}`, before = shown.view === view ? shown.scores : {}, scores = {};
+  for (const cell of document.querySelectorAll("[data-score]")) {
+    const prev = before[cell.dataset.score], next = scores[cell.dataset.score] = cell.textContent;
+    if (prev === undefined || prev === next || still.matches) continue;
+    const up = +next.replace(/,/g, "") > +prev.replace(/,/g, "");
+    cell.innerHTML = A.digitRolls(prev, next).map((d, i) => d ? `<span class="roll"><i>${next[i]}</i><span aria-hidden="true">${(up ? d : [...d].reverse()).map(x => `<b>${x}</b>`).join("")}</span></span>` : next[i]).join("");
+    for (const strip of cell.querySelectorAll(".roll > span")) {
+      const n = strip.children.length, far = `translateY(${-100 * (n - 1) / n}%)`;
+      strip.animate({ transform: up ? ["none", far] : [far, "none"] }, { duration: 1200, easing: "cubic-bezier(.45, 0, .2, 1)", fill: "forwards" }).onfinish = () => { if (cell.isConnected) cell.textContent = next; };
+    }
+  }
+  shown = { view, scores };
+}
+
 function render() {
   const has = run && run.fights.length;
   $("status").textContent = !online ? "The game is not running" : has ? `${run.result[0].toUpperCase() + run.result.slice(1)}, ascension ${run.ascension}` : "";
   $("view").innerHTML = has ? runView() : `<p class="empty">No run recorded yet. Play a fight and it appears here.</p>`;
+  rollScores();
 }
 
 document.addEventListener("click", e => {
@@ -146,6 +167,8 @@ document.addEventListener("click", e => {
 let from = 0, runName = null, decoder = new TextDecoder(), rest = "";
 function rebuild() { run = A.analyzeRun(events); identify(); }
 async function poll() {
+  // Scores change only in front of the reader, or the roll would be missed.
+  if (document.hidden && run) { setTimeout(poll, 500); return; }
   try {
     const latest = await fetch("/latest-run", { cache: "no-store" });
     let changed = !online; online = true;
