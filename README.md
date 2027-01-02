@@ -133,7 +133,7 @@ charts read.
     included) cover its HP.
   - Doom kills after the enemy acts. If the enemy is not about to attack, nothing counts once it
     is doomed. If it is, hits still count as long as it dies before Doom gets to it.
-- *Assists*: how much of teammates' damage came from this player's help. That is
+- *Assist damage*: how much of teammates' damage came from this player's help. That is
   multipliers such as Vulnerable, Debilitate, Knockdown and Flanking, flat bonuses such as
   Strength or Vigor they gave, Leadership and One For All, whole extra plays from Tag Team, and
   the extra Poison ticks from Accelerant. It is also part of the teammates' own damage. When several
@@ -143,7 +143,7 @@ charts read.
   already covered counts as 0. When helpers overlap they share what was saved. Each enemy turn is
   judged as a whole, as Weak on one hit can save block for the next. Protecting yourself is not
   counted.
-- *Score*: damage, minus the part teammates' help added, plus assists, plus 1.25 for each HP
+- *Score*: damage, minus the part teammates' help added, plus assist damage, plus 1.25 for each HP
   prevented (`WEIGHTS` in `analysis.js`). A hit's damage is so scored once, split between attacker
   and helper. The 1.25 is what the game's cards charge for block against damage.
 
