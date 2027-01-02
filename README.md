@@ -148,6 +148,9 @@ charts read.
 - *Score*: damage, minus the part teammates' help added, plus assist damage, plus 1.25 for each HP
   prevented (`WEIGHTS` in `analysis.js`). A hit's damage is so scored once, split between attacker
   and helper. The 1.25 is what the game's cards charge for block against damage.
+  Energy given to a teammate moves part of their score for that turn to the giver: the given energy
+  they spent, out of all the energy they spent. Their own energy goes first, so given energy left
+  over earns nothing. This is a rule of thumb, as it treats all of the turn's energy as equal.
 
 What made no difference is listed when a player is opened. The live page still shows plain totals.
 
@@ -255,10 +258,12 @@ Since mod version `0.4.0` the log also covers the run around the fights:
   attack a debuff stopped (`damagePrevented`), with the `power` and the player behind it. The hit
   is recomputed without all of that help. When several kinds of help land on one hit, the
   difference is shared by how much each raised it, so the parts never exceed what was added.
-  Energy, cards drawn and block given to teammates are not turned into damage.
+  Cards drawn and block given to teammates are not turned into damage.
 - `BlockAssist` is the part of a card's block that came from Dexterity a teammate gave.
 - `DamageTakenOn` is the extra damage a hit did to a player because of their own Tank or Intercept.
-- `EnergyGained` is energy a player got during a fight. It is not scored.
+- `EnergyGained` is energy a player got during a fight, with `giverNetId` if a card, potion or power
+  that can give energy to others was behind it. `EnergyReset` marks energy left over being lost.
+  `energyLeft` on `CardPlayed` is what the player had after paying.
 - `DyingEnemyHit` follows a hit on an enemy that Poison or Doom was already going to kill, with
   whose stacks they were and whether the enemy was about to attack.
 - `DamageCredited` is the player credited with damage the game records without a dealer, such as

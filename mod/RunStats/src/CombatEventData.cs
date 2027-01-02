@@ -55,7 +55,7 @@ public sealed class CombatEventData
     {
         card = Card(play.Card), playerNetId = play.Player.NetId.ToString(), target = Creature(play.Target),
         resultPile = play.ResultPile.ToString(), play.IsAutoPlay, play.PlayIndex, play.PlayCount,
-        resourceCostPaid = play.PlayIndex == 0,
+        resourceCostPaid = play.PlayIndex == 0, energyLeft = play.Player.PlayerCombatState?.Energy,
         resources = new { play.Resources.EnergySpent, play.Resources.EnergyValue, play.Resources.StarsSpent, play.Resources.StarValue },
     };
 

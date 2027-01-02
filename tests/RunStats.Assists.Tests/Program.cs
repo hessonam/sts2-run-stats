@@ -181,6 +181,28 @@ Check("half of it from Bo's Concoct", "2:4", Tick(8));
 GivenPoison.OnConcoct(ann.GetPower<ConcoctPower>()!, ann, 0, ValueProp.Move, mob); Poison(8);
 Check("a blocked hit applies none of Concoct's", "2:2", Tick(8));
 
+DamageAssists.Clear();
+ann = NewCreature(1); bo = NewCreature(2);
+var card = Blank<MegaCrit.Sts2.Core.Models.Cards.BelieveInYou>();
+Set(card, "_owner", bo.Player); Set(card, "IsMutable", true);
+Check("energy from Bo's card", "2", GivenEnergy.GiverOf(card).ToString());
+Check("energy from Bo's Compost", "2", GivenEnergy.GiverOf(Give<CompostPower>(bo, 1, bo)).ToString());
+Check("energy from the Radiance Bo gave her", "2", GivenEnergy.GiverOf(Give<RadiancePower>(ann, 3, bo)).ToString());
+DamageAssists.Clear();
+Check("energy from her own Radiance", "1", GivenEnergy.GiverOf(Give<RadiancePower>(NewCreature(1), 3, ann)).ToString());
+Check("every energy giver is still in the game", "8", EnergyGiverPatch.TargetMethods().Count(m => m != null).ToString());
+async Task<string> Effect()
+{
+    string seen = $"{GivenEnergy.Giver.Value}";
+    await Task.Delay(1);
+    return $"{seen},{GivenEnergy.Giver.Value}";
+}
+EnergyGiverPatch.Before(card, out ulong before);
+Task<string> effect = Effect();
+EnergyGiverPatch.After(before);
+Check("the giver is forgotten outside the effect", "0", GivenEnergy.Giver.Value.ToString());
+Check("the giver follows the effect through a wait", "2,2", effect.Result);
+
 void Check(string name, string expected, string got)
 {
     if (expected != got) failures++;

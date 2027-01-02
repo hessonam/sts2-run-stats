@@ -186,14 +186,3 @@ public static class GivenDexterityEndPatch
         if (participants.Contains(__instance.Owner)) DamageAssists.Guard(() => DamageAssists.OnTemporaryPowerEnding(__instance, "DEXTERITY_POWER"));
     }
 }
-
-/// <summary>Logged for later: energy is not scored yet.</summary>
-[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Commands.PlayerCmd), nameof(MegaCrit.Sts2.Core.Commands.PlayerCmd.GainEnergy))]
-public static class EnergyGainPatch
-{
-    [HarmonyPrefix]
-    public static void Prefix(decimal amount, Player player)
-    {
-        if (amount > 0 && CombatManager.Instance.IsInProgress) ModEntry.Recorder?.RecordHook("EnergyGained", () => new { playerNetId = player.NetId.ToString(), amount });
-    }
-}

@@ -22,11 +22,11 @@
     return [...best.values()].sort((a, b) => a.order - b.order);
   }
 
-  const blank = () => ({ damage: 0, assisted: 0, assists: 0, prevented: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
+  const blank = () => ({ damage: 0, assisted: 0, assists: 0, prevented: 0, energyAssists: 0, energyAssisted: 0, matesEnergy: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
 
   // Damage a teammate's help added scores for the teammate alone, so no hit counts twice. The
   // game's own cards price a point of block at about 1.25 damage.
-  const WEIGHTS = { damage: 1, assisted: -1, assists: 1, prevented: 1.25 };
+  const WEIGHTS = { damage: 1, assisted: -1, assists: 1, prevented: 1.25, energyAssists: 1, energyAssisted: -1 };
   const score = s => sum(Object.keys(WEIGHTS).map(k => WEIGHTS[k] * s[k]));
 
   // HP a player would have lost to these hits with only some of the block and debuffs in play.
@@ -61,10 +61,13 @@
   }
 
   function analyzeFight(attempt) {
-    const players = {}, cards = {}, actions = {}, guard = {}, ostyGifts = {}, hits = [], last = {}, lastOn = {};
+    const players = {}, cards = {}, actions = {}, guard = {}, ostyGifts = {}, energyGifts = {}, turns = {}, hits = [], last = {}, lastOn = {};
     let totalTurns = 0, lastRound = null;
     const P = id => players[id] ||= blank();
     const C = (id, card) => cards[id + "|" + card] ||= { playerNetId: id, card, plays: 0, energy: 0, damage: 0, block: 0, debuffs: 0 };
+    // What a player scored, and the energy they spent, in one round. Energy transfers come on top.
+    const T = (id, round) => (turns[id] ??= {})[round] ??= { score: 0, spent: 0, used: {} };
+    const earn = (id, key, n, round) => { P(id)[key] += n; T(id, round).score += WEIGHTS[key] * n; };
     const G = id => guard[id] ||= { own: 0, mates: {}, log: [] };
     const held = g => g.own + sum(Object.values(g.mates));
     const dealerOf = c => c?.playerNetId ?? c?.petOwnerNetId;
@@ -75,11 +78,15 @@
       const g = guard[id];
       if (!g) return;
       if (g.log.some(e => !e.giver)) {
-        const helped = savings(id, g.log);
-        for (const p in helped) P(p).prevented += helped[p];
+        // Block that lasts can cover several rounds: each gets its part by the damage it brought.
+        const size = {}, helped = savings(id, g.log);
+        for (const e of g.log) if (!e.giver) size[e.round] = (size[e.round] ?? 0) + e.blocked + e.unblocked + sum(e.cuts.map(c => c.amount));
+        const all = sum(Object.values(size)), rounds = Object.keys(size);
+        const save = (p, n) => { for (const r of rounds) earn(p, "prevented", n * (all ? size[r] / all : 1 / rounds.length), r); };
+        for (const p in helped) save(p, helped[p]);
         // Damage taken on for teammates is moved, not prevented, as far as it cost HP here.
-        const all = () => true, cost = lossWith(g.log, all, all) - lossWith(g.log, all, all, false);
-        P(id).prevented -= cost; P(id).helpGiven -= cost;
+        const on = () => true, cost = lossWith(g.log, on, on) - lossWith(g.log, on, on, false);
+        save(id, -cost); P(id).helpGiven -= cost;
       }
       const keep = held(g) ? Math.min(1, standing / held(g)) : 0;
       g.own *= keep;
@@ -105,8 +112,19 @@
           const c = C(d.playerNetId, card), paid = d.resourceCostPaid ? d.resources.energySpent : 0;
           P(d.playerNetId).plays++; P(d.playerNetId).energy += paid;
           c.plays++; c.energy += paid;
+          T(d.playerNetId, round).spent += paid;
+          if (paid && d.energyLeft != null) spend(d.playerNetId, paid, d.energyLeft, round);
           break;
         }
+        case "EnergyReset":
+          delete energyGifts[d.playerNetId];
+          break;
+        case "EnergyGained":
+          if (d.giverNetId && d.giverNetId !== d.playerNetId) {
+            const gifts = energyGifts[d.playerNetId] ||= {};
+            gifts[d.giverNetId] = (gifts[d.giverNetId] ?? 0) + d.amount;
+          }
+          break;
         case "PotionUsed":
           actions[e.actionId] = { player: d.playerNetId };
           break;
@@ -140,7 +158,7 @@
         case "DamageReceivedEntry": {
           const r = p.result, to = r.receiver;
           if (to.playerNetId) {
-            const g = G(to.playerNetId), h = { blocked: r.blockedDamage, unblocked: r.unblockedDamage, unblockable: /Unblockable/.test(r.props), cuts: [], extra: 0 };
+            const g = G(to.playerNetId), h = { blocked: r.blockedDamage, unblocked: r.unblockedDamage, round, unblockable: /Unblockable/.test(r.props), cuts: [], extra: 0 };
             P(to.playerNetId).hpLost += r.unblockedDamage;
             g.log.push(h); lastOn[to.playerNetId] = h;
             const own = Math.min(g.own, r.blockedDamage), mates = sum(Object.values(g.mates));
@@ -150,7 +168,7 @@
             // Osty stands in for its owner. HP teammates gave it is used after its own.
             const gifts = ostyGifts[to.petOwnerNetId] ?? {}, given = sum(Object.values(gifts));
             const used = Math.min(given, Math.max(0, r.unblockedDamage - Math.max(0, to.hp + r.unblockedDamage - given)));
-            if (given) for (const q in gifts) { const n = used * gifts[q] / given; P(q).prevented += n; gifts[q] -= n; }
+            if (given) for (const q in gifts) { const n = used * gifts[q] / given; earn(q, "prevented", n, round); gifts[q] -= n; }
             if (to.hp <= 0) delete ostyGifts[to.petOwnerNetId];
           } else {
             const from = dealerOf(p.dealer) ?? p.card?.ownerNetId;
@@ -191,6 +209,13 @@
           break;
       }
     }
+    // A player's own energy goes first. What is left afterwards shows how much of the gifts went.
+    function spend(id, paid, left, round) {
+      const gifts = energyGifts[id] ?? {}, held = sum(Object.values(gifts)), gone = held - left;
+      if (gone <= 0) return;
+      const used = T(id, round).used;
+      for (const q in gifts) { used[q] = (used[q] ?? 0) + Math.min(gone, paid) * gifts[q] / held; gifts[q] *= left / held; }
+    }
     function gain(to, giver, amount, entry) {
       const g = G(to);
       if (giver === to) g.own += amount;
@@ -204,7 +229,7 @@
     for (const id in guard) settle(id, 0);
 
     for (const h of hits) {
-      const add = (id, n) => { const s = P(id); s.damage += n; s.turns[h.round] = (s.turns[h.round] ?? 0) + n; };
+      const add = (id, n) => { const s = P(id); earn(id, "damage", n, h.round); s.turns[h.round] = (s.turns[h.round] ?? 0) + n; };
       if (h.killed && h.shares.length) P(h.shares[0][0]).kills++;
       if (h.wasted) {
         // The HP goes to whoever had already sealed it, by stacks.
@@ -223,9 +248,14 @@
       for (const a of h.assists) {
         const s = P(a.playerNetId);
         const helped = h.shares.filter(([id]) => id !== a.playerNetId), dealt = sum(helped.map(([, n]) => n));
-        if (dealt) for (const [id, n] of helped) P(id).assisted += a.amount * n / dealt;
-        s.assists += a.amount; s.assistBy[a.power] = (s.assistBy[a.power] ?? 0) + a.amount;
+        if (dealt) for (const [id, n] of helped) earn(id, "assisted", a.amount * n / dealt, h.round);
+        earn(a.playerNetId, "assists", a.amount, h.round); s.assistBy[a.power] = (s.assistBy[a.power] ?? 0) + a.amount;
       }
+    }
+    // Given energy earns its share of the turn it was spent in, taken from the player who spent it.
+    for (const id in turns) for (const t of Object.values(turns[id])) for (const q in t.used) {
+      const n = Math.max(0, t.score) * t.used[q] / t.spent;
+      P(id).matesEnergy += t.used[q]; P(id).energyAssisted += n; P(q).energyAssists += n;
     }
     return { floor: attempt.context.floor, act: attempt.context.act, encounter: attempt.context.encounter, won: attempt.won, turns: totalTurns, players, cards: Object.values(cards) };
   }

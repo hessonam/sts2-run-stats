@@ -129,6 +129,27 @@ test("Osty's own HP goes before HP a teammate gave it", () => {
   assert.deepEqual([p("2").prevented, p("2").helpGiven], [4, 6], "10 HP, 6 of it Bo's: 8 lost is 4 of its own and 4 of Bo's");
 });
 
+test("given energy earns its share of the turn it was spent in", () => {
+  const play = (l, id, cost, left) => l.ev("CardPlayed", { card: { id: "STRIKE", upgradeLevel: 0 }, playerNetId: "1", resourceCostPaid: true, energyLeft: left, resources: { energySpent: cost } }, id);
+  const give = (l, n, who = "2") => l.ev("EnergyGained", { playerNetId: "1", giverNetId: who, amount: n });
+  const figures = (p, ...ids) => ids.map(id => score(p(id)));
+  let p = turn(l => { give(l, 2); play(l, "a", 5, 0); l.hit("1", 50, "a"); });
+  assert.deepEqual(figures(p, "1", "2"), [30, 20]);
+  assert.equal(p("1").damage, 50, "the Damage column does not change");
+  p = turn(l => { give(l, 2); play(l, "a", 3, 2); l.hit("1", 50, "a"); });
+  assert.deepEqual(figures(p, "1", "2"), [50, 0], "her own energy goes first, so the gift went unspent");
+  p = turn(l => { give(l, 2); play(l, "a", 4, 1); l.hit("1", 40, "a"); l.round(2); l.ev("EnergyReset", { playerNetId: "1" }); play(l, "b", 3, 0); l.hit("1", 30, "b"); });
+  assert.deepEqual(figures(p, "1", "2"), [60, 10], "one of two spent, the other lost at the end of the turn");
+  p = turn(l => { give(l, 2); play(l, "a", 3, 2); l.hit("1", 30, "a"); l.round(2); play(l, "b", 5, 0); l.hit("1", 50, "b"); });
+  assert.deepEqual(figures(p, "1", "2"), [60, 20], "energy kept over turns counts when it is spent");
+  p = turn(l => { give(l, 1); give(l, 3, "3"); play(l, "a", 4, 0); l.hit("1", 40, "a"); });
+  assert.deepEqual(figures(p, "1", "2", "3"), [0, 10, 30]);
+  p = turn(l => { give(l, 2, "1"); l.ev("EnergyGained", { playerNetId: "1", amount: 1 }); play(l, "a", 3, 0); l.hit("1", 30, "a"); });
+  assert.deepEqual(figures(p, "1", "2"), [30, 0], "her own sources are hers");
+  p = turn(l => { give(l, 2); play(l, "a", 4, 0); l.hit("1", 40, "a"); l.ev("DamageAssist", { power: "VULNERABLE_POWER", effect: "damageAdded", playerNetId: "2", amount: 10, dealer: pc("1", 90) }); });
+  assert.deepEqual(figures(p, "1", "2"), [15, 25], "what Vulnerable added is already Bo's, so only 30 is shared");
+});
+
 test("block that expired protects from nothing", () => {
   const p = turn(l => {
     l.block("1", 12, "bo"); l.ev("BlockCleared", { player: pc("1", 90, 0) });
