@@ -143,7 +143,9 @@ charts read.
   already covered counts as 0. When helpers overlap they share what was saved. Each enemy turn is
   judged as a whole, as Weak on one hit can save block for the next. Protecting yourself is not
   counted.
-- *Score*: the sum of the three, each counting one for one for now (`WEIGHTS` in `analysis.js`).
+- *Score*: damage, minus the part teammates' help added, plus assists, plus 1.25 for each HP
+  prevented (`WEIGHTS` in `analysis.js`). A hit's damage is so scored once, split between attacker
+  and helper. The 1.25 is what the game's cards charge for block against damage.
 
 What made no difference is listed when a player is opened. The live page still shows plain totals.
 

@@ -104,7 +104,8 @@ function detail(p, f) {
   const cards = (f ? f.cards : run.cards).filter(c => c.playerNetId === p.id && c.damage + c.block).sort((a, b) => b.damage + b.block - a.damage - a.block).slice(0, 5);
   const cols = [["Damage", "damage"], ["Block for teammates", "block"]].filter(([, k]) => cards.some(c => c[k]));
   const helped = Object.entries(p.assistBy).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(pretty(k.replace(/_POWER$/, "")))} ${fmt(n)}`).join(", ");
-  return (helped ? `<p>Assists: ${helped}.</p>` : "") + (unused ? `<p>Made no difference: ${unused}.</p>` : "") + `<p>${use}.</p>`
+  const parts = [`${fmt(p.damage)} damage`, p.assisted && `− ${fmt(p.assisted)} added by teammates`, p.assists && `+ ${fmt(p.assists)} assists`, p.prevented && `+ 1.25 × ${fmt(p.prevented)} prevented`].filter(Boolean);
+  return (!solo() && parts.length > 1 ? `<p>Score: ${parts.join(" ")}.</p>` : "") + (helped ? `<p>Assists: ${helped}.</p>` : "") + (unused ? `<p>Made no difference: ${unused}.</p>` : "") + `<p>${use}.</p>`
     + (turns.length > 1 && max ? `<div class="turns">${turns.map(t => `<i style="height:${t / max * 100}%;background:${t === max ? "var(--text)" : color[p.id]}"></i>`).join("")}</div><p class="meta">Damage by turn. Best: ${fmt(max)}${!f && p.best ? `, on floor ${p.best.floor}` : ""}.</p>` : "")
     + (cards.length ? `<table><tr><th>Top cards</th>${cols.map(([l]) => `<th>${l}</th>`).join("")}<th>Per energy</th></tr>${cards.map(c => `<tr><td>${esc(pretty(c.card))}</td>${cols.map(([, k]) => `<td>${c[k] ? fmt(c[k]) : ""}</td>`).join("")}<td>${c.energy ? one((c.damage + c.block) / c.energy) : "free"}</td></tr>`).join("")}</table>` : "");
 }

@@ -22,10 +22,11 @@
     return [...best.values()].sort((a, b) => a.order - b.order);
   }
 
-  const blank = () => ({ damage: 0, assists: 0, prevented: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
+  const blank = () => ({ damage: 0, assisted: 0, assists: 0, prevented: 0, wastedDamage: 0, helpGiven: 0, hpLost: 0, energy: 0, plays: 0, kills: 0, turns: {}, turnCards: {}, assistBy: {} });
 
-  // Every part of the score counts one for one for now.
-  const WEIGHTS = { damage: 1, assists: 1, prevented: 1 };
+  // Damage a teammate's help added scores for the teammate alone, so no hit counts twice. The
+  // game's own cards price a point of block at about 1.25 damage.
+  const WEIGHTS = { damage: 1, assisted: -1, assists: 1, prevented: 1.25 };
   const score = s => sum(Object.keys(WEIGHTS).map(k => WEIGHTS[k] * s[k]));
 
   // HP a player would have lost to these hits with only some of the block and debuffs in play.
@@ -191,6 +192,8 @@
       }
       for (const a of h.assists) {
         const s = P(a.playerNetId);
+        const helped = h.shares.filter(([id]) => id !== a.playerNetId), dealt = sum(helped.map(([, n]) => n));
+        if (dealt) for (const [id, n] of helped) P(id).assisted += a.amount * n / dealt;
         s.assists += a.amount; s.assistBy[a.power] = (s.assistBy[a.power] ?? 0) + a.amount;
       }
     }

@@ -48,7 +48,8 @@ test("a won fight, with an abandoned attempt before it", () => {
   assert.equal(bo.helpGiven, 15, "block on an ally belongs to the giver");
   assert.equal(bo.prevented, 7, "an 11 damage hit, 4 of it on her own block");
   assert.equal(bo.assists, 10);
-  assert.equal(score(bo), 30 + 10 + 7);
+  assert.equal(score(bo), 30 + 10 + 1.25 * 7);
+  assert.equal(score(ann), 20 - 10, "what Bo added is not hers");
   assert.deepEqual(bo.assistBy, { VULNERABLE_POWER: 6, KNOCKDOWN_POWER: 4 });
   assert.equal(bo.kills, 1);
   assert.deepEqual(r.cards.find(c => c.card === "STRIKE"), { playerNetId: "1", card: "STRIKE", plays: 2, energy: 1, damage: 20, block: 0, debuffs: 0 });
@@ -144,6 +145,16 @@ test("Poison belongs to its owners, and Accelerant's extra tick is an assist", (
     l.ev("DamageAssist", { power: "ACCELERANT_POWER", effect: "damageAdded", playerNetId: "3", amount: 6, target: { combatId: 9 } });
   });
   assert.deepEqual([p("2").damage, p("3").assists], [13, 6]);
+  assert.deepEqual([score(p("2")), score(p("3"))], [7, 6], "13 damage scores 13 in all");
+});
+
+test("a doubled hit scores half for the attacker and half for the Knockdown", () => {
+  const enemy = { ...mob(), combatId: 9 };
+  const p = turn(l => {
+    l.hit("1", 20); l.out.at(-1).data.payload.result.receiver = enemy;
+    l.ev("DamageAssist", { power: "KNOCKDOWN_POWER", effect: "damageAdded", playerNetId: "2", amount: 10, target: enemy });
+  });
+  assert.deepEqual([p("1").damage, score(p("1")), score(p("2"))], [20, 10, 10]);
 });
 
 test("no card ranking when cards make no difference, one when a card does", () => {
