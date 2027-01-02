@@ -45,6 +45,8 @@
   <ItemGroup>
     <None Include="RunStats.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="index.html" LogicalName="RunStats.index.html" />
+    <EmbeddedResource Include="analysis.html" LogicalName="RunStats.analysis.html" />
+    <EmbeddedResource Include="analysis.js" LogicalName="RunStats.analysis.js" />
   </ItemGroup>
 
   <!-- Copy the built mod into the game's mods folder so a plain `dotnet build` installs it. -->

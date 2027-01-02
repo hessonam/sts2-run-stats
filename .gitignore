@@ -13,3 +13,5 @@ tests/RunStats.Tests/bin/
 tests/RunStats.Tests/obj/
 tests/RunStats.Attribution.Tests/bin/
 tests/RunStats.Attribution.Tests/obj/
+tests/RunStats.Analysis.Tests/bin/
+tests/RunStats.Analysis.Tests/obj/

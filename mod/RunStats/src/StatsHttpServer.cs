@@ -14,16 +14,14 @@ namespace RunStats;
 public sealed class StatsHttpServer
 {
     private readonly int _port;
-    private readonly byte[] _page;
-    private readonly Func<byte[]?> _readStats;
+    private readonly IReadOnlyDictionary<string, Func<string, (string contentType, byte[]? body)>> _routes;
     private readonly Action<string> _log;
     private readonly List<TcpListener> _listeners = new();
 
-    public StatsHttpServer(int port, byte[] page, Func<byte[]?> readStats, Action<string> log)
+    public StatsHttpServer(int port, IReadOnlyDictionary<string, Func<string, (string contentType, byte[]? body)>> routes, Action<string> log)
     {
         _port = port;
-        _page = page;
-        _readStats = readStats;
+        _routes = routes;
         _log = log;
     }
 
@@ -80,27 +78,17 @@ public sealed class StatsHttpServer
                 string[] parts = requestLine.Split(' ');
                 string path = parts.Length >= 2 ? parts[1] : "/";
                 int query = path.IndexOf('?');
+                string arguments = query >= 0 ? path[(query + 1)..] : "";
                 if (query >= 0) path = path[..query];
 
-                switch (path)
+                if (!_routes.TryGetValue(path, out var route))
                 {
-                    case "/":
-                    case "/index.html":
-                        await WriteResponse(stream, 200, "text/html; charset=utf-8", _page);
-                        break;
-                    case "/stats.json":
-                    {
-                        byte[]? stats = _readStats();
-                        if (stats == null)
-                            await WriteResponse(stream, 404, "text/plain", Encoding.UTF8.GetBytes("no stats yet"));
-                        else
-                            await WriteResponse(stream, 200, "application/json", stats);
-                        break;
-                    }
-                    default:
-                        await WriteResponse(stream, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
-                        break;
+                    await WriteResponse(stream, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
+                    return;
                 }
+                (string contentType, byte[]? body) = route(arguments);
+                if (body == null) await WriteResponse(stream, 404, "text/plain", Encoding.UTF8.GetBytes("no data yet"));
+                else await WriteResponse(stream, 200, contentType, body);
             }
             catch (Exception e)
             {

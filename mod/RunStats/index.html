@@ -13,6 +13,7 @@
   main { display:inline-block; min-width:min(100%, 760px); }
   header { display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; margin-bottom:12px; }
   h1 { font-size:20px; margin:0; }
+  a { color:var(--muted); } a[aria-current] { color:var(--text); text-decoration:none; font-weight:600; }
   h2 { font-size:15px; margin:0; color:var(--muted); font-weight:600; }
   .meta { color:var(--muted); font-size:14px; }
   .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:#666; margin-right:6px; vertical-align:middle; }
@@ -50,6 +51,7 @@
 <main>
 <header>
   <h1>Run Stats</h1>
+  <a href="/" aria-current="page">Live</a><a href="/analysis">Analysis</a>
   <span class="meta"><span id="dot" class="dot"></span><span id="status">connecting…</span></span>
   <span class="meta" id="run"></span>
 </header>
