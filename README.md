@@ -124,17 +124,14 @@ charts read.
 
 ### Analysis
 
-`http://localhost:8765/analysis` reads the latest run's event log and the game's own run
-history. Nothing leaves the machine.
+`http://localhost:8765/analysis` reads the latest run's event log. Each player has:
 
-- **This run**: HP lost in each fight, and each player's damage, assists and HP lost. Pick a
-  fight to see it alone; open a player for their turns, top cards and energy use.
-- **All runs**: the fights that cost the most HP. Players and cards are named only when they
-  differ by more than chance.
+- *Damage* and *Block*.
+- *Vulnerable bonus*: the extra damage teammates' hits did because of this player's Vulnerable.
+  It is already part of the teammates' own damage, so the two columns should not be added up.
+- *Damage prevented*: enemy damage stopped by this player's Weak or Strength loss, whoever was hit.
 
-*Assists* are the damage a player's Vulnerable added to teammates' hits, plus the damage their
-Weak and Strength loss prevented. *Usual* HP loss comes from your other runs, adjusted for
-party size and ascension.
+Open a player for their turns, top cards and energy use, or pick a floor to see one fight.
 
 ## Event recordings
 
