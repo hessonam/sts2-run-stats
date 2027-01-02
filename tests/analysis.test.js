@@ -231,6 +231,22 @@ test("a score rolls digit by digit to its new value", () => {
   assert.deepEqual(digitRolls("7", "7"), [null]);
 });
 
+test("an attack stopped by Whistle saves what it would have cost", () => {
+  const skip = (l, amount, ostyHp = 0, by = "2") => l.ev("AttackSkipped", { playerNetId: by, amount, ostyHp, dealer: mob(), target: pc("1", 90) });
+  let p = turn(l => skip(l, 30));
+  assert.deepEqual([p("2").prevented, score(p("2"))], [30, 37.5]);
+  p = turn(l => { l.block("1", 20); skip(l, 30); });
+  assert.deepEqual([p("2").prevented, p("2").helpGiven], [10, 30], "she had 20 of it blocked");
+  p = turn(l => { l.block("1", 20); skip(l, 15); l.hurt("1", 90, 20, 0); });
+  assert.equal(p("2").prevented, 15, "her block was free for the next enemy");
+  p = turn(l => skip(l, 30, 12));
+  assert.equal(p("2").prevented, 18, "Osty would have taken 12");
+  p = turn(l => skip(l, 30, 0, "1"));
+  assert.equal(p("1").prevented, 0, "saving herself is not scored");
+  p = turn(l => { l.block("1", 20, "cy"); skip(l, 20); });
+  assert.deepEqual([p("2").prevented, p("3").prevented], [10, 10], "either would have been enough");
+});
+
 test("no card ranking when cards make no difference, one when a card does", () => {
   const strong = cardValue(runs(300, 0.35));
   assert.equal(strong.rows[0].card, "C0");

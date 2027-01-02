@@ -36,7 +36,7 @@
       if (e.giver) { if (block(e.giver)) pool += e.amount; continue; }
       const damage = e.blocked + e.unblocked + sum(e.cuts.map(c => debuff(c.player) ? 0 : c.amount)) - (moved ? 0 : e.extra);
       const absorbed = e.unblockable ? 0 : Math.min(pool, Math.max(0, damage));
-      pool -= absorbed; lost += Math.max(0, damage - absorbed);
+      pool -= absorbed; lost += Math.max(0, damage - absorbed - (e.osty ?? 0));
     }
     return lost;
   }
@@ -148,6 +148,13 @@
           if (!to || !giver || giver === to) break;
           const gifts = ostyGifts[to] ||= {};
           gifts[giver] = (gifts[giver] ?? 0) + p.amount; P(giver).helpGiven += p.amount;
+          break;
+        }
+        case "AttackSkipped": {
+          // An attack a stun stopped: it did nothing, and would have hit for the full amount.
+          const to = d.target.playerNetId;
+          G(to).log.push({ round, blocked: 0, unblocked: 0, extra: 0, osty: d.ostyHp, cuts: [{ player: d.playerNetId, amount: d.amount }] });
+          if (to !== d.playerNetId) P(d.playerNetId).helpGiven += d.amount;
           break;
         }
         case "DamageTakenOn": {

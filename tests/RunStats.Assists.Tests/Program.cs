@@ -1,3 +1,4 @@
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 // Runs the assist calculation over the game's own power classes, without the game.
 using System.Collections;
 using System.Reflection;
@@ -192,6 +193,26 @@ GivenPoison.OnConcoct(Give<ConcoctPower>(ann, 4, bo), ann, 6, ValueProp.Move, mo
 Check("half of it from Bo's Concoct", "2:4", Tick(8));
 GivenPoison.OnConcoct(ann.GetPower<ConcoctPower>()!, ann, 0, ValueProp.Move, mob); Poison(8);
 Check("a blocked hit applies none of Concoct's", "2:2", Tick(8));
+
+int Skipped(Action setUp, params AttackIntent[] attacks)
+{
+    DamageAssists.Clear(); SkippedAttacks.Clear();
+    ann = NewCreature(1); bo = NewCreature(2); mob = NewCreature(0);
+    setUp();
+    var run = DispatchProxy.Create<IRunState, FakeRun>();
+    ((FakeRun)(object)run).Models = new[] { ann, bo, mob }.SelectMany(c => c.Powers).Cast<AbstractModel>().ToList();
+    SkippedAttacks.OnWhistle(2, mob, attacks);
+    SkippedAttacks.OnWhistle(1, mob, [new StunIntent()]);
+    return SkippedAttacks.Take(mob, true) is var (who, planned) && who == 2 ? SkippedAttacks.Damage(run, null, mob, ann, planned) : -1;
+}
+Check("the attack Whistle stopped", "20", Skipped(() => { }, new SingleAttackIntent(20)).ToString());
+Check("each hit of it", "24", Skipped(() => { }, new MultiAttackIntent(8, 3)).ToString());
+Check("the attack would have been Weak", "15", Skipped(() => Give<WeakPower>(mob, 1, bo), new SingleAttackIntent(20)).ToString());
+Check("the attack would have hit her Vulnerable", "30", Skipped(() => Give<VulnerablePower>(ann, 1, null), new SingleAttackIntent(20)).ToString());
+Check("nothing to stop", "-1", Skipped(() => { }).ToString());
+SkippedAttacks.OnWhistle(2, mob, [new SingleAttackIntent(20)]);
+Check("an enemy that could not be stunned attacks anyway", "False", SkippedAttacks.Take(mob, false).HasValue.ToString());
+Check("and is not kept for later", "False", SkippedAttacks.Take(mob, true).HasValue.ToString());
 
 DamageAssists.Clear();
 ann = NewCreature(1); bo = NewCreature(2);

@@ -61,6 +61,7 @@ public sealed class RunStatsTracker
             DyingEnemies.Clear();
             TeamProtection.Clear();
             GivenPoison.Clear();
+            SkippedAttacks.Clear();
             snapshot.InCombat = true;
             foreach (Player player in state.Players) RefreshIdentity(snapshot, player);
         });

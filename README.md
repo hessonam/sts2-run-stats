@@ -140,7 +140,7 @@ charts read.
   extra Poison ticks from Accelerant, and Poison applied through Concoct. It is also part of the teammates' own damage. When several
   players stack Vulnerable or Weak, the oldest stacks are the ones at work and later ones extend it.
 - *HP saved*: HP this player saved teammates with block, Weak and Strength loss, Dexterity,
-  Buffer or Intangible they gave, HP they gave Osty, and hits they took on with Tank or Intercept.
+  Buffer or Intangible they gave, HP they gave Osty, attacks stopped with Whistle, and hits they took on with Tank or Intercept.
   Taking hits on counts less the extra HP it cost them, and Osty's own HP goes before given HP.
   A teammate's own block and debuffs count first, whatever the order of play, so help for someone
   already covered counts as 0. When helpers overlap they share what was saved. Each enemy turn is
@@ -263,6 +263,7 @@ Since mod version `0.4.0` the log also covers the run around the fights:
   Cards drawn and block given to teammates are not turned into damage.
 - `BlockAssist` is the part of a card's block that came from Dexterity a teammate gave.
 - `DamageTakenOn` is the extra damage a hit did to a player because of their own Tank or Intercept.
+- `AttackSkipped` is the damage an enemy stunned by Whistle would have done to a player that turn.
 - `EnergyGained` is energy a player got during a fight, with `giverNetId` if a card, potion or power
   that can give energy to others was behind it. `EnergyReset` marks energy left over being lost.
   `energyLeft` on `CardPlayed` is what the player had after paying.
