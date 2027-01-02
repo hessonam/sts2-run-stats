@@ -128,7 +128,7 @@ charts read.
 `http://localhost:8765/analysis` reads the latest run's event log. Each player has:
 
 - *Damage* and *Block*.
-- *Added to teammates*: how much of teammates' damage came from this player's help. That is
+- *Assists*: how much of teammates' damage came from this player's help. That is
   multipliers such as Vulnerable, Debilitate, Knockdown and Flanking, flat bonuses such as
   Strength or Vigor they gave, Leadership and One For All, and whole extra plays from Tag Team.
   It is already part of the teammates' own damage, so the two columns should not be added up.

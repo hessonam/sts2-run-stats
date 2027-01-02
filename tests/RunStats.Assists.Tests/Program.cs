@@ -48,13 +48,12 @@ T Give<T>(Creature owner, int amount, Creature? applier) where T : PowerModel, n
         ((List<PowerModel>)owner.Powers).Add(power);
     }
     Set(power, "_amount", power.Amount + amount);
-    if (owner.IsMonster ? power is VulnerablePower or WeakPower or DebilitatePower : power is StrengthPower or VigorPower)
-        ledger.Add(owner.CombatId!.Value, power.Id.Entry, applier?.Player?.NetId ?? 0, amount);
+    ledger.Add(owner.CombatId!.Value, power.Id.Entry, applier?.Player?.NetId ?? 0, amount);
     return power;
 }
 
 Creature ann = null!, bo = null!, cy = null!, mob = null!;
-void Hit(string name, string expected, int expectedDamage, Action setUp, Creature? by = null, Creature? on = null, int damage = 10, CardPlay? play = null)
+void Hit(string name, string expected, int expectedDamage, Action setUp, Creature? by = null, Creature? on = null, int damage = 10, CardPlay? play = null, CardModel? card = null)
 {
     DamageAssists.Clear();
     ann = NewCreature(1); bo = NewCreature(2); cy = NewCreature(3); mob = NewCreature(0);
@@ -64,9 +63,9 @@ void Hit(string name, string expected, int expectedDamage, Action setUp, Creatur
     var run = DispatchProxy.Create<IRunState, FakeRun>();
     ((FakeRun)(object)run).Models = models;
     decimal dealt = damage;
-    foreach (var m in models) dealt += m.ModifyDamageAdditive(target, dealt, ValueProp.Move, dealer, null, null);
-    foreach (var m in models) dealt *= m.ModifyDamageMultiplicative(target, dealt, ValueProp.Move, dealer, null, null);
-    DamageAssists.OnDamageComputed(run, null, target, dealer, damage, ValueProp.Move, null, play, dealt);
+    foreach (var m in models) dealt += m.ModifyDamageAdditive(target, dealt, ValueProp.Move, dealer, card, null);
+    foreach (var m in models) dealt *= m.ModifyDamageMultiplicative(target, dealt, ValueProp.Move, dealer, card, null);
+    DamageAssists.OnDamageComputed(run, null, target, dealer, damage, ValueProp.Move, card, play, dealt);
     var hits = (IDictionary)typeof(DamageAssists).GetField("Hits", Any)!.GetValue(null)!;
     string got = "";
     foreach (object hit in hits.Values)
@@ -85,6 +84,16 @@ Hit("Cy's Debilitate doubles Bo's Vulnerable", "Bo VULNERABLE 5, Cy DEBILITATE 5
 Hit("Cy's Debilitate doubles her own Vulnerable", "Cy DEBILITATE 5", 20, () => { Give<VulnerablePower>(mob, 2, ann); Give<DebilitatePower>(mob, 2, cy); });
 Hit("her Debilitate doubles Bo's Vulnerable", "Bo VULNERABLE 5", 20, () => { Give<VulnerablePower>(mob, 2, bo); Give<DebilitatePower>(mob, 2, ann); });
 Hit("her Cruelty on Bo's Vulnerable is her own", "Bo VULNERABLE 5", 17, () => { Give<VulnerablePower>(mob, 2, bo); Give<CrueltyPower>(ann, 25, ann); });
+Hit("Bo's Cruelty does nothing for her", "Bo VULNERABLE 5", 15, () => { Give<VulnerablePower>(mob, 2, bo); Give<CrueltyPower>(bo, 25, bo); });
+Hit("Bo's Cruelty does nothing for her own Vulnerable", "", 15, () => { Give<VulnerablePower>(mob, 2, ann); Give<CrueltyPower>(bo, 25, bo); });
+Hit("her Cruelty on her own Vulnerable", "", 17, () => { Give<VulnerablePower>(mob, 2, ann); Give<CrueltyPower>(ann, 25, ann); });
+Hit("Cy's Debilitate doubles her Cruelty too", "Bo VULNERABLE 5, Cy DEBILITATE 7", 25, () => { Give<VulnerablePower>(mob, 2, bo); Give<CrueltyPower>(ann, 25, ann); Give<DebilitatePower>(mob, 2, cy); });
+Hit("Bo's Strength is his own", "", 10, () => Give<StrengthPower>(bo, 5, bo));
+Hit("Bo's Leadership", "Bo LEADERSHIP 3", 13, () => Give<LeadershipPower>(bo, 3, bo));
+Hit("her own Leadership", "", 10, () => Give<LeadershipPower>(ann, 3, ann));
+Hit("Hang stacked by her and Bo", "Bo HANG 15", 40, () => { Give<HangPower>(mob, 2, bo); Give<HangPower>(mob, 2, ann); }, card: Blank<Hang>());
+Hit("Hang stacked by her first", "Bo HANG 15", 40, () => { Give<HangPower>(mob, 2, ann); Give<HangPower>(mob, 2, bo); }, card: Blank<Hang>());
+Hit("Bo's Conqueror, extended by Cy", "Bo CONQUEROR 10", 20, () => { Give<ConquerorPower>(mob, 1, bo); Give<ConquerorPower>(mob, 1, cy); }, card: Blank<SovereignBlade>());
 Hit("Debilitate alone does nothing", "", 10, () => Give<DebilitatePower>(mob, 2, cy));
 Hit("Bo's Knockdown", "Bo KNOCKDOWN 10", 20, () => Give<KnockdownPower>(mob, 2, bo));
 Hit("her own Knockdown", "", 10, () => Give<KnockdownPower>(mob, 2, ann));

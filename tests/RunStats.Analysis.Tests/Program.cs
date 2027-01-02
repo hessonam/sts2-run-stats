@@ -40,6 +40,9 @@ Check("a teammate's temporary Strength ends", "1:2", Shares(2));
 ledger.Add(3, "STRENGTH", B, 4);
 ledger.Take(3, "STRENGTH", 3);
 Check("otherwise the oldest stacks go first", "2:3", Shares(3));
+ledger.Add(3, "STRENGTH", A, 2);
+ledger.Take(3, "STRENGTH", 3, A);
+Check("a player's own stacks go before anyone else's", "2:2", Shares(2));
 
 string Split(int total, params decimal[] weights) => string.Join(",", AssistLedger.Split(total, weights));
 Check("Vulnerable and Debilitate share 10 damage made 20", "5,5", Split(10, 0.5m, 0.5m));

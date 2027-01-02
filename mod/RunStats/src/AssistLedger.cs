@@ -15,17 +15,23 @@ public sealed class AssistLedger
         list.Add((netId, stacks));
     }
 
-    /// <summary>Removes stacks, oldest first, or only those of <paramref name="netId"/> if given.</summary>
-    public void Take(uint creature, string power, long stacks, ulong? netId = null)
+    /// <summary>Removes stacks: those of <paramref name="first"/> before anyone else's, oldest first.</summary>
+    public void Take(uint creature, string power, long stacks, ulong first = 0)
     {
         if (!_stacks.TryGetValue((creature, power), out var list)) return;
-        for (int i = 0; i < list.Count && stacks > 0;)
+        if (first != 0) Remove(s => s.netId == first);
+        Remove(_ => true);
+
+        void Remove(Func<(ulong netId, long stacks), bool> from)
         {
-            if (netId != null && list[i].netId != netId) { i++; continue; }
-            long take = Math.Min(stacks, list[i].stacks);
-            stacks -= take;
-            if (take == list[i].stacks) list.RemoveAt(i);
-            else list[i] = (list[i].netId, list[i].stacks - take);
+            for (int i = 0; i < list.Count && stacks > 0;)
+            {
+                if (!from(list[i])) { i++; continue; }
+                long take = Math.Min(stacks, list[i].stacks);
+                stacks -= take;
+                if (take == list[i].stacks) list.RemoveAt(i);
+                else list[i] = (list[i].netId, list[i].stacks - take);
+            }
         }
     }
 

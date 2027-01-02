@@ -3,6 +3,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -43,20 +44,13 @@ public static class DamageAssists
         if (power.Owner.CombatId is not uint id) return;
         string name = power.Id.Entry;
         long amount = (long)entry.Amount;
-        if (power.Owner.IsMonster)
-        {
-            if (power is VulnerablePower or WeakPower or DebilitatePower) Ledger.Add(id, name, PlayerOf(entry.Applier), amount);
-        }
+        if (amount > 0) Ledger.Add(id, name, PlayerOf(entry.Applier), amount);
         else if (power is StrengthPower or VigorPower)
         {
-            if (amount > 0) Ledger.Add(id, name, PlayerOf(entry.Applier), amount);
-            else
-            {
-                // The game books the end of temporary Strength to its holder, not to its giver.
-                int i = power is StrengthPower ? Expiring.FindIndex(e => e.creature == id && e.amount == -amount) : -1;
-                Ledger.Take(id, name, -amount, i < 0 ? null : Expiring[i].giver);
-                if (i >= 0) Expiring.RemoveAt(i);
-            }
+            // The game books the end of temporary Strength to its holder, not to its giver.
+            int i = Expiring.FindIndex(e => power is StrengthPower && e.creature == id && e.amount == -amount);
+            Ledger.Take(id, name, -amount, i < 0 ? PlayerOf(entry.Applier) : Expiring[i].giver);
+            if (i >= 0) Expiring.RemoveAt(i);
         }
     }
 
@@ -98,24 +92,11 @@ public static class DamageAssists
         {
             decimal amount = m.ModifyDamageAdditive(target, full, props, dealer, cardSource, cardPlay), own = amount;
             if (added && amount > 0)
-            {
-                if (m is StrengthPower or VigorPower)
+                foreach (var (helper, share) in Helpers(m))
                 {
-                    var power = (PowerModel)m;
-                    foreach (var (giver, stacks) in Ledger.Shares(dealerId, power.Id.Entry, power.Amount))
-                    {
-                        if (giver == 0 || giver == attacker) continue;
-                        decimal given = Math.Min(stacks, own);
-                        own -= given;
-                        flat.Add(new Part(giver, power.Id.Entry, given));
-                    }
+                    own -= amount * share;
+                    flat.Add(new Part(helper, m.Id.Entry, amount * share));
                 }
-                else if (Helper(m) is var helper && helper != 0)
-                {
-                    own = 0;
-                    flat.Add(new Part(helper, m.Id.Entry, amount));
-                }
-            }
             full += amount;
             without += own;
         }
@@ -163,29 +144,34 @@ public static class DamageAssists
             }
             else if (added ? factor > 1m : factor < 1m && m is PowerModel p && p.Owner == dealer)
             {
-                ulong helper = Helper(m);
-                if (helper != 0)
+                foreach (var (helper, share) in Helpers(m))
                 {
-                    own = 1m;
-                    parts.Add(new Part(helper, m.Id.Entry, Math.Abs(factor - 1m)));
+                    own -= (factor - 1m) * share;
+                    parts.Add(new Part(helper, m.Id.Entry, Math.Abs(factor - 1m) * share));
                 }
             }
             full *= factor;
             without *= own;
         }
 
-        // The player behind a modifier, or 0 if that is the attacker or no player at all.
-        ulong Helper(AbstractModel m)
+        // The players other than the attacker behind a modifier, and how much of it is theirs. Most
+        // modifiers only work for the player holding them, so what counts is who gave them.
+        IEnumerable<(ulong player, decimal share)> Helpers(AbstractModel m)
         {
-            ulong id = m switch
-            {
-                PowerModel p when PlayerOf(p.Owner) is var holder && holder != 0 && holder != attacker => holder,
-                PowerModel p => PlayerOf(p.Applier),
-                RelicModel r => r.Owner?.NetId ?? 0,
-                _ => 0,
-            };
-            return id == attacker ? 0 : id;
+            if (m is RelicModel relic) return Only(relic.Owner?.NetId ?? 0);
+            if (m is not PowerModel p) return [];
+            ulong holder = PlayerOf(p.Owner);
+            if (holder != 0 && holder != attacker) return Only(holder);
+            if (p.InstanceType != PowerInstanceType.None || p.Owner.CombatId is not uint id) return Only(PlayerOf(p.Applier));
+            if (p.Amount <= 0) return Only(PlayerOf(p.Applier)); // lasts forever, so it has no stacks
+            // Several players' stacks merge into one power. Here stacks only make it last longer, so the
+            // oldest are the ones at work; in every other power each player's stacks add their part.
+            if (p is VulnerablePower or WeakPower or ShrinkPower or ConquerorPower or DoubleDamagePower or GigantificationPower)
+                return Only(Ledger.ActiveOwner(id, p.Id.Entry, p.Amount));
+            return Ledger.Shares(id, p.Id.Entry, p.Amount).Where(s => s.Key != 0 && s.Key != attacker)
+                .Select(s => (s.Key, Math.Min(1m, (decimal)s.Value / p.Amount))).ToList();
         }
+        IEnumerable<(ulong, decimal)> Only(ulong player) => player == 0 || player == attacker ? [] : [(player, 1m)];
     }
 
     public static void OnDamage(DamageReceivedEntry entry)
